@@ -12,7 +12,7 @@ What it does:
 4. Prints Wilo's reply and the log entry, and saves a screenshot to
    results/extension/ (git-ignored).
 
-Needs Google Chrome. Uses Chrome's DevTools protocol over a pipe; loading an
+Needs Google Chrome (found on Linux, macOS and Windows, or set CHROME to its path). Uses Chrome's DevTools protocol over a pipe; loading an
 unpacked extension this way needs --enable-unsafe-extension-debugging.
 """
 
@@ -36,6 +36,23 @@ PORT = 8765
 REASON = "My study group just sent the notes and I still need to answer two questions."
 
 
+def find_chrome() -> str:
+    """Where Google Chrome is: $CHROME if set, else the usual name or place on Linux, macOS or Windows."""
+    if os.environ.get("CHROME"):
+        return os.environ["CHROME"]
+    for name in ("google-chrome", "google-chrome-stable", "chrome"):
+        if shutil.which(name):
+            return shutil.which(name)
+    for path in (
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        os.path.expanduser("~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    ):
+        if os.path.exists(path):
+            return path
+    raise SystemExit("error: Google Chrome not found; set CHROME to its path, e.g. CHROME=/path/to/chrome")
+
+
 class Chrome:
     """Minimal DevTools-protocol client over --remote-debugging-pipe."""
 
@@ -48,7 +65,7 @@ class Chrome:
             os.dup2(w_out, 4)
 
         self.proc = subprocess.Popen(
-            ["google-chrome", "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
+            [find_chrome(), "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
              f"--user-data-dir={profile}", "--no-first-run", "--window-size=1280,900", "about:blank"],
             pass_fds=(3, 4), preexec_fn=child_fds, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
