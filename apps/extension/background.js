@@ -730,14 +730,22 @@ async function settleOpen(openState) {
   const { tabSeen = {} } = await chrome.storage.session.get("tabSeen");
   const lastSeen = (site) => Math.max((sessions[site] && sessions[site].lastSeen) || 0, (plans[site] && plans[site].lastSeen) || 0);
   let kept = 0;
-  for (const [id, site] of Object.entries(old.tabSites)) {
-    if (!site || id in tabSites) continue;
-    const seenAt = old.tabSeen[id] ?? lastSeen(site); // the page's own check-in, else the site's
-    if ((await samePage(Number(id), site, seenAt)) === false) continue;
+  // Ask all old tabs at once: one at a time, each tab that doesn't answer
+  // costs up to 2 s, and everything else waits behind boot (with 10 hung
+  // tabs, the start screen came about 20 s late). The results are then
+  // applied in the same order as before.
+  const toAsk = Object.entries(old.tabSites)
+    .filter(([id, site]) => site && !(id in tabSites))
+    .map(([id, site]) => ({ id, site, seenAt: old.tabSeen[id] ?? lastSeen(site) })); // the page's own check-in, else the site's
+  const answers = await Promise.allSettled(toAsk.map(({ id, site, seenAt }) => samePage(Number(id), site, seenAt)));
+  toAsk.forEach(({ id, site, seenAt }, i) => {
+    // samePage doesn't throw; if it ever does, treat the tab like one that couldn't be asked.
+    const same = answers[i].status === "fulfilled" ? answers[i].value : null;
+    if (same === false) return;
     tabSites[id] = site;
     tabSeen[id] ??= seenAt;
     kept++;
-  }
+  });
   await saveOpen({ sessions, plans, tabSites, tabSeen });
   await clearGoneAlarms();
   // No old tab is still on its site: Chrome was restarted. Otherwise the
