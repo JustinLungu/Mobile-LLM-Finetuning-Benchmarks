@@ -117,10 +117,12 @@ async function modelToLoad() {
 }
 
 async function sendLoad() {
+  const settings = await getSettings();
   return chrome.runtime.sendMessage({
     target: "offscreen",
     type: "load",
     model: await modelToLoad(),
+    noSchema: !!settings.noSchema, // test only, see offscreen.js
     system: systemPrompt(await currentNote()),
     max_tokens: CONFIG.maxTokens,
   });

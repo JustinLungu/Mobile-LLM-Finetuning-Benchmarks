@@ -235,6 +235,8 @@ def main() -> int:
     parser.add_argument("--plan-answer", default="I just want to relax for a bit", help="the answer if Wilo asks about the plan")
     parser.add_argument("--flaky-mb", type=int, default=0, help="test server drops each download after this many MB")
     parser.add_argument("--dark", action="store_true", help="show the pages in dark mode")
+    parser.add_argument("--no-schema", action="store_true",
+                        help="test only: don't force the JSON reply format, to measure what it costs (replies then often can't be read)")
     parser.add_argument("--from-hf", action="store_true", help="download the default model from Hugging Face, as testers do")
     args = parser.parse_args()
 
@@ -260,7 +262,8 @@ def main() -> int:
 
         # Use the local model file instead of downloading from Hugging Face.
         url = "" if args.from_hf else model_url
-        chrome.evaluate(sw, f"chrome.storage.local.set({{settings: {{customModelUrl: {json.dumps(url)}}}}}).then(() => wilo.restartModel())")
+        settings = {"customModelUrl": url, **({"noSchema": True} if args.no_schema else {})}
+        chrome.evaluate(sw, f"chrome.storage.local.set({{settings: {json.dumps(settings)}}}).then(() => wilo.restartModel())")
         t0 = time.time()
 
         def model_state():
