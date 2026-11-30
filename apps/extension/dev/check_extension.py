@@ -348,6 +348,20 @@ def main() -> int:
         print(f"\nWhat Wilo knows (memory note):\n{note}")
         print(f"\nLast reply in the log (Wilo saw {negotiations[-1]['historyTurns']} earlier exchanges):")
         print(json.dumps(negotiations[-1]["reply"], indent=2, ensure_ascii=False))
+        # Where each reply's time went: reading the prompt (minus the part
+        # reused from the previous reply) and writing the answer.
+        print("\nTimings (read = prompt tokens processed, reused = taken from the cache, write = tokens generated):")
+        for i, e in enumerate(negotiations, 1):
+            t = e.get("timings") or {}
+            if not t:
+                print(f"  [{i}] no timings")
+                continue
+            print(
+                f"  [{i}] read {t.get('prompt_n', '?')} tokens in {t.get('prompt_ms', 0) / 1000:.1f} s, "
+                f"reused {t.get('cache_n', '?')}, "
+                f"write {t.get('predicted_n', '?')} tokens in {t.get('predicted_ms', 0) / 1000:.1f} s"
+                + (f", message starts after {t['first_word_ms'] / 1000:.1f} s (estimate)" if "first_word_ms" in t else "")
+            )
         conversations = [e for e in log if e["kind"] == "conversation"]
         if conversations:
             c = conversations[-1]

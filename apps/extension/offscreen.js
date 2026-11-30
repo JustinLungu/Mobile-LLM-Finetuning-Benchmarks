@@ -220,7 +220,21 @@ async function generate({ messages, schema }) {
     response_format: { type: "json_schema", json_schema: { name: "wilo_reply", schema, strict: true } },
   });
   const raw = res.choices[0].message.content || "";
-  return { raw, ms: Math.round(performance.now() - t0), timings: res.timings || null, model: current.key };
+  const ms = Math.round(performance.now() - t0);
+  return { raw, ms, timings: withFirstWord(res.timings, raw, ms), model: current.key };
+}
+
+// When the user could start reading if the reply were shown as it's written:
+// the total time minus the time spent writing from the start of the
+// message's text onwards. An estimate: it assumes each character of the reply
+// takes the same time to write.
+function withFirstWord(timings, raw, ms) {
+  if (!timings) return null;
+  const start = raw.search(/"message"\s*:\s*"/);
+  if (start < 0 || !raw.length) return timings;
+  const textStart = raw.indexOf('"', raw.indexOf(":", start)) + 1;
+  const after = (raw.length - textStart) / raw.length;
+  return { ...timings, first_word_ms: Math.round(ms - timings.predicted_ms * after) };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
