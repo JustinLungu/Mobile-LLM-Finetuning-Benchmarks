@@ -80,6 +80,36 @@ models:
       The oldest and best-supported model in the set: every llama.cpp version
       and phone app can run it.
 
+  llama3.2-3b-wilo:
+    display_name: Llama 3.2 3B Wilo
+
+    # Llama 3.2 3B Instruct fine-tuned for Wilo with LoRA (finetune/mac_mlx.sh),
+    # using the rules in spec/wilo_prompt.json (variant1).
+    original:
+      # The weights it was fine-tuned from: Unsloth's ungated copy of Meta's
+      # Llama-3.2-3B-Instruct (same files, no access request needed).
+      repo: unsloth/Llama-3.2-3B-Instruct
+      revision: 006f5dcd1393c3add266de40994ba96225e9689d
+      params: 3212749824
+      license: llama3.2
+      gated: false
+
+    gguf:
+      repo: RupakKadhare/Llama-3.2-3B-Wilo-variant1-GGUF
+      revision: ea9db8430c405a5f2e9b454415ff4ec793e7fb94
+      file: llama3.2-3b-wilo-variant1-Q4_K_M.gguf
+      quant: Q4_K_M
+      size_bytes: 2019377440  # ~2.02 GB
+      sha256: 43439442e83bf32e62ddba2f81cee41f74019ee5e5ac4a502c0d5303b03288a0
+
+    context_length: 131072
+    supports_thinking: false
+    notes: >-
+      LoRA rank 16 on all linear layers, 4 epochs over 58 examples (team set +
+      reviewed tester logs), trained with MLX on an Apple M1. Epoch 4 was kept:
+      same decisions as the base model on the test set, but shorter replies
+      that match the decision.
+
   gemma4-e2b:
     display_name: Gemma 4 E2B Instruct
 

@@ -26,6 +26,7 @@ results/*/
 __pycache__/
 *.py[cod]
 .venv/
+.venv-mlx/
 venv/
 .env
 .ipynb_checkpoints/

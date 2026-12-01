@@ -99,8 +99,8 @@ def write_config() -> None:
         "memoryHeader": spec["memory_header"],
         "maxTokens": spec["max_tokens"],
         "models": models,
-        # Best judgment of the base models in our browser tests (README).
-        "defaultModel": "llama3.2-3b",
+        # Llama 3.2 3B fine-tuned on Wilo's rules and tester logs (finetune/).
+        "defaultModel": "llama3.2-3b-wilo",
         # Where "Send my conversations" uploads to (None: it saves a file instead).
         "upload": upload_target(),
     }
