@@ -112,6 +112,7 @@ async function restartModel() {
 function fallbackReply(reason) {
   return {
     relation: "vague",
+    video_alignment: "unclear",
     assessment: `No model reply (${reason}).`,
     decision: "counter_offer",
     minutes: 5,
@@ -124,6 +125,7 @@ function parseReply(raw) {
   for (const field of REPLY_SCHEMA.required) {
     if (!(field in reply)) throw new Error(`missing ${field}`);
   }
+  if (!REPLY_SCHEMA.properties.video_alignment.enum.includes(reply.video_alignment)) throw new Error("invalid video_alignment");
   reply.minutes = Math.max(0, Math.min(240, Math.round(Number(reply.minutes) || 0)));
   // A grant of 0 minutes isn't a grant.
   if (reply.decision === "grant" && reply.minutes === 0) reply.minutes = 5;
@@ -135,8 +137,9 @@ async function askWilo(site, userSays, video) {
   const sessions = await getSessions();
   const session = sessions[site];
   if (!session) return { error: "no session" };
-  const system = systemPrompt(await currentNote());
-  const user = situationText(session, userSays, new Date(), videoText(session, cleanVideo(video, site)));
+  const currentVideo = cleanVideo(video, site);
+  const system = systemPrompt(await currentNote(), currentVideo);
+  const user = situationText(session, userSays, new Date(), videoText(session, currentVideo));
   const history = conversationHistory(session.turns);
   const messages = [{ role: "system", content: system }, ...history, { role: "user", content: user }];
 
@@ -157,7 +160,7 @@ async function askWilo(site, userSays, video) {
   }
 
   // Safety net: limit how many minutes Wilo can give (see capReply).
-  const capped = capReply(reply, session);
+  const capped = capReply(reply, session, { fallback: !!error, video: currentVideo });
   reply = capped.reply;
 
   const turn = {
@@ -219,9 +222,10 @@ async function reviewPlan(site, userSays, video) {
   const plan = (await getPlans())[site];
   if (!plan) return { error: "no plan" };
   const note = await currentNote();
-  const user = planText(plan, userSays) + "\n\n" + videoText({}, cleanVideo(video, site));
+  const currentVideo = cleanVideo(video, site);
+  const user = planText(plan, userSays) + "\n\n" + videoText({}, currentVideo);
   const history = conversationHistory(plan.turns);
-  const messages = [{ role: "system", content: systemPrompt(note) }, ...history, { role: "user", content: user }];
+  const messages = [{ role: "system", content: systemPrompt(note, currentVideo) }, ...history, { role: "user", content: user }];
 
   const { model } = await chrome.storage.session.get("model");
   let reply, result = null, error = null;
@@ -255,7 +259,7 @@ async function reviewPlan(site, userSays, video) {
     ms: result && result.ms,
   };
   await setPlan(site, { ...plan, turns: [...plan.turns, turn] });
-  await appendLog({ kind: "plan-review", site, app: plan.app, ...turn, timings: result && result.timings });
+  await appendLog({ kind: "plan-review", site, app: plan.app, next: plan.next, ...turn, timings: result && result.timings });
   return { reply, id: turn.id, fallback: !!error };
 }
 
@@ -372,7 +376,7 @@ const handlers = {
       const d = new Date(now);
       await appendLog({ kind: "start", site: msg.site, app, intent: started.intent, minutes: free.minutesLeft, next: "", hour: d.getHours(), weekday: d.getDay(), free: true });
       const hobby = profile.onboarding.answers && profile.onboarding.answers.hobby;
-      return { session: started, now, freeStart: { until: free.rule.to, hobby: hobby || null } };
+      return { session: started, now, freeStart: { until: free.rule.to, hobby: (Array.isArray(hobby) ? hobby[0] : hobby) || null } };
     }
 
     const onboarding = profile.onboarding.offered ? null : ONBOARDING;
@@ -389,7 +393,7 @@ const handlers = {
     return { session: null, now, onboarding, question, welcomeBack, plan };
   },
 
-  // First start screen: the three tap questions, or null if skipped.
+  // First start screen: the setup answers, or null if skipped.
   async onboarding(msg) {
     const answers = msg.answers && typeof msg.answers === "object" ? msg.answers : {};
     const profile = await getProfile();

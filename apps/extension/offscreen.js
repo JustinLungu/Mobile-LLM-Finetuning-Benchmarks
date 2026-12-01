@@ -35,17 +35,23 @@ async function folderFor(url) {
   return models.getDirectoryHandle(id, { create: true });
 }
 
-async function fileSize(url, known) {
+async function fileSize(dir, url, known) {
   if (known) return known;
+  const cachedSize = await dir.getFileHandle("size").then((handle) => handle.getFile()).then((file) => file.text(), () => "");
+  const bytes = Number(cachedSize);
+  if (Number.isSafeInteger(bytes) && bytes > 0) return bytes;
   const head = await fetch(url, { method: "HEAD" });
   const size = Number(head.headers.get("content-length"));
-  if (!head.ok || !size) throw new Error(`can't read the model's size (HTTP ${head.status})`);
+  if (!head.ok || !Number.isSafeInteger(size) || size <= 0) throw new Error(`can't read the model's size (HTTP ${head.status})`);
+  const writable = await (await dir.getFileHandle("size", { create: true })).createWritable();
+  await writable.write(String(size));
+  await writable.close();
   return size;
 }
 
 async function downloadModel(model, onProgress) {
   const dir = await folderFor(model.url);
-  const total = await fileSize(model.url, model.sizeBytes);
+  const total = await fileSize(dir, model.url, model.sizeBytes);
   const nParts = Math.ceil(total / PART_BYTES);
   const sizeOf = (i) => Math.min(PART_BYTES, total - i * PART_BYTES);
 
@@ -55,6 +61,8 @@ async function downloadModel(model, onProgress) {
     done.push(!!file && file.size === sizeOf(i));
   }
   const savedBytes = () => done.reduce((sum, d, i) => sum + (d ? sizeOf(i) : 0), 0);
+  const needsDownload = done.includes(false);
+  if (needsDownload) onProgress(savedBytes(), total);
 
   let failures = 0;
   while (done.includes(false)) {
@@ -103,7 +111,7 @@ async function downloadModel(model, onProgress) {
       await sleep(Math.min(30000, 1000 * 2 ** failures));
     }
   }
-  onProgress(total, total);
+  if (needsDownload) onProgress(total, total);
   const files = [];
   for (let i = 0; i < nParts; i++) files.push(await (await dir.getFileHandle(partName(i))).getFile());
   // One Blob made of the parts; Chrome reads it from disk as needed.
@@ -118,50 +126,69 @@ function status(fields) {
 // Whether to try the GPU, and why not. Chrome can expose WebGPU
 // (navigator.gpu) and still refuse to hand out a GPU, e.g. after a graphics
 // driver hiccup until Chrome restarts; wllama then fails without returning,
-// so we check ourselves first. Chrome on Linux almost never offers WebGPU to
-// extensions, and asking anyway makes Chrome log "No available adapters" in
-// the extension's error list, so there we go straight to the CPU.
+// so we check for an adapter before loading the model on any platform.
 async function gpuCheck() {
-  const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
-  if (/linux/i.test(platform)) return { gpu: false, note: "Chrome on Linux doesn't offer the GPU to extensions" };
   if (!navigator.gpu) return { gpu: false, note: "this Chrome doesn't support WebGPU" };
   try {
-    if (await navigator.gpu.requestAdapter()) return { gpu: true, note: "" };
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+    if (adapter) {
+      if (!adapter.features.has("shader-f16")) {
+        return { gpu: false, note: "Chrome's WebGPU adapter does not expose shader-f16" };
+      }
+      return { gpu: true, note: "" };
+    }
   } catch {}
   return { gpu: false, note: "no GPU available right now; restarting Chrome may help" };
 }
 
-const withTimeout = (promise, ms, what) =>
-  Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} took over ${ms / 1000} s`)), ms))]);
-
-// Load the model and process Wilo's rules once (warm-up), on the GPU when
-// possible. Returns where it runs.
-async function startEngine(file, system, useGpu) {
-  timing.t0 = performance.now();
-  if (wllama) await wllama.exit().catch(() => {});
-  wllama = new Wllama({ default: chrome.runtime.getURL("vendor/wllama.wasm") }, { suppressNativeLog: true });
-  await wllama.loadModel([file], {
-    n_ctx: 16384, // rules, bounded conversation history, and live playback facts
-    reasoning: false, // Qwen and Gemma would otherwise "think" first: slower, and not what we trained
-    ...(useGpu ? {} : { n_gpu_layers: 0 }), // 0 = CPU only
-  });
-  timing.loadMs = Math.round(performance.now() - timing.t0);
-  // Process Wilo's rules once now, so the first real reply only has to read
-  // the short situation: llama.cpp reuses the matching start. (Works for
-  // Llama; Qwen 3.5's hybrid layers can only reuse an exact match, so for
-  // Qwen this only warms up the engine.)
-  await wllama.createChatCompletion({
-    messages: [
-      { role: "system", content: system },
-      { role: "user", content: "Hi" },
-    ],
-    max_tokens: 1,
-    temperature: 0,
-  });
-  timing.warmMs = Math.round(performance.now() - timing.t0) - timing.loadMs;
+async function withTimeout(promise, ms, stage) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${stage} exceeded the 90 s GPU startup limit`)), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-const timing = {};
+// Load the model and process Wilo's rules once (warm-up), on the GPU when
+// possible. Keep a failed engine isolated from the fallback worker.
+async function startEngine(file, system, useGpu, reportStage) {
+  const engine = new Wllama({ default: chrome.runtime.getURL("vendor/wllama.wasm") }, { suppressNativeLog: !useGpu });
+  const deadline = performance.now() + 90000;
+  const runStage = async (stage, run) => {
+    reportStage(stage);
+    const start = performance.now();
+    const operation = run();
+    if (useGpu) await withTimeout(operation, Math.max(0, deadline - start), stage);
+    else await operation;
+    return Math.round(performance.now() - start);
+  };
+  const backend = useGpu ? "GPU" : "CPU";
+  try {
+    const loadMs = await runStage(`Loading model on the ${backend}`, () => engine.loadModel([file], {
+      n_ctx: 16384, // rules, bounded conversation history, and live playback facts
+      reasoning: false, // Qwen and Gemma would otherwise "think" first: slower, and not what we trained
+      // Limit the amount of prompt work in one WebGPU dispatch batch.
+      ...(useGpu ? { n_batch: 128, n_ubatch: 128 } : { n_gpu_layers: 0 }),
+    }));
+    // Cache the shared system prompt before the first real request. Generate
+    // just one token to verify inference and leave room for the live context.
+    const warmMs = await runStage(`Warming up the model on the ${backend}`, () => engine.createChatCompletion({
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: "Hi" },
+      ],
+      max_tokens: 1,
+      temperature: 0,
+    }));
+    return { engine, loadMs, warmMs };
+  } catch (error) {
+    await engine.exit().catch(() => {});
+    throw error;
+  }
+}
 
 async function load({ model, system, max_tokens }) {
   maxTokens = max_tokens || maxTokens;
@@ -169,30 +196,31 @@ async function load({ model, system, max_tokens }) {
   if (loading) return loading;
   loading = (async () => {
     try {
-      status({ state: "downloading", key: model.key, loaded: 0, total: model.sizeBytes || 0 });
+      status({ state: "checking-cache", key: model.key });
       const file = await downloadModel(model, (loaded, total, note) =>
         status({ state: "downloading", key: model.key, loaded, total, note }),
       );
+      status({ state: "warming", key: model.key, note: "loading model from disk" });
       let { gpu, note: gpuNote } = await gpuCheck();
+      const reportStage = (note) => status({ state: "warming", key: model.key, note });
+      let started;
+      if (wllama) await wllama.exit().catch(() => {});
       if (gpu) {
-        status({ state: "warming", key: model.key, note: "trying the GPU (switches to the CPU if that fails, within 90 s)" });
         try {
-          await withTimeout(startEngine(file, system, true), 90000, "loading on the GPU");
+          started = await startEngine(file, system, true, reportStage);
         } catch (e) {
           gpu = false;
           gpuNote = `the GPU failed (${(e && e.message) || e}); restarting Chrome may help`;
         }
       }
-      if (!gpu) {
-        status({ state: "warming", key: model.key, note: "on the CPU, about 30 s" });
-        await startEngine(file, system, false);
-      }
+      if (!gpu) started = await startEngine(file, system, false, reportStage);
+      wllama = started.engine;
       current = { key: model.key, url: model.url };
       status({
         state: "ready",
         key: model.key,
-        loadMs: timing.loadMs,
-        warmMs: timing.warmMs,
+        loadMs: started.loadMs,
+        warmMs: started.warmMs,
         multithread: wllama.isMultithread(),
         gpu,
         gpuNote,

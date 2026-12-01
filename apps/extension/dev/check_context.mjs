@@ -24,7 +24,10 @@ const context = vm.createContext({
       async sendMessage(msg) {
         if (msg.type === 'generate') {
           generated = msg;
-          return { ok: true, raw: JSON.stringify({ relation: 'continuation', assessment: 'Finish the video', decision: 'counter_offer', minutes: 15, message: 'I can offer 15 minutes.' }) };
+          if (!msg.schema.required.includes('relation')) {
+            return { ok: true, raw: JSON.stringify({ assessment: 'Clear plan', decision: 'accept', minutes: 10, message: 'Sounds good.' }) };
+          }
+          return { ok: true, raw: JSON.stringify({ relation: 'continuation', video_alignment: 'mixed', assessment: 'Finish the video', decision: 'counter_offer', minutes: 15, message: 'I can offer 15 minutes.' }) };
         }
         return {};
       },
@@ -54,7 +57,19 @@ const sender = { url: sample.url, tab: { id: 1 } };
 const send = (type, fields = {}, source = sender) => new Promise((resolve) => {
   assert.equal(listener({ type, site, video: sample, ...fields }, source, resolve), true);
 });
-await send('start', { intent: 'learn lean', minutes: 10 });
+const systemVideo = () => {
+  assert.equal(generated.messages[0].role, 'system');
+  return JSON.parse(generated.messages[0].content.split('\n').at(-1));
+};
+storage.session.model = { state: 'ready' };
+await send('onboarding', { answers: { next: 'Dinner at 17:00' } });
+assert.match((await send('memory-note')).note, /Previously stated plans .*Dinner at 17:00/);
+assert.equal((await send('plan', { intent: 'learn lean', minutes: 10 })).reply.decision, 'accept');
+assert.deepEqual(systemVideo(), { title: 'Lean explained', durationMinutes: 26, remainingMinutes: 16 });
+await send('plan-reply', { text: 'This is a livestream', video: { ...sample, durationSeconds: null, live: true } });
+assert.deepEqual(systemVideo(), { title: 'Lean explained', durationMinutes: null, remainingMinutes: null });
+await send('start', { intent: 'learn lean', minutes: 10, next: 'Call at 18:00' });
+assert.match((await send('memory-note')).note, /Previously stated plans .*Call at 18:00/);
 assert.equal(storage.session.sessions[site].videos.length, 1);
 await send('video-context');
 assert.equal(storage.session.sessions[site].videos.length, 1, 'polling does not inflate count');
@@ -69,18 +84,35 @@ assert.equal(storage.session.sessions[site].videos.length, 4, 'same video in ano
 await send('video-context', { video: { url: `https://${site}/`, unavailable: true } });
 await send('video-context');
 assert.equal(storage.session.sessions[site].videos.length, 5, 'returning from home counts again');
-storage.session.model = { state: 'ready' };
-const answer = await send('ask', { text: 'I need 15 minutes to finish this video' });
+const answer = await send('ask', { text: 'I need 15 minutes to finish this video', video: { ...sample, playbackRate: 2 } });
 assert.equal(answer.reply.minutes, 10, 'existing policy cap applies');
+assert.equal(answer.reply.video_alignment, 'mixed');
+assert.ok(generated.schema.required.includes('video_alignment'));
+assert.match(generated.messages[0].content, /decline with 0 minutes/);
+assert.match(generated.messages[0].content, /Previously stated plans .*Dinner at 17:00/);
+assert.equal(JSON.parse(storage.local.log.find((entry) => entry.id === answer.id).raw).video_alignment, 'mixed');
+assert.deepEqual(systemVideo(), { title: 'Lean explained', durationMinutes: 26, remainingMinutes: 16 });
 assert.match(generated.messages.at(-1).content, /Lean explained/);
 assert.match(generated.messages.at(-1).content, /remaining: 16.0 minutes/);
 assert.match(generated.messages.at(-1).content, /Maximum extension available this turn: 10 minutes/);
 assert.match(generated.messages.at(-1).content, /Videos opened this session: 5/);
-await send('ask', { text: 'What did you offer?' });
+const situation = generated.messages.at(-1).content;
+assert.doesNotMatch(situation, /"(?:id|url)":|https:\/\//);
+assert.match(situation, /Other recently opened videos \(1 of 1\): \[\{"title":"Second video"/);
+assert.equal(situation.match(/Lean explained/g).length, 1, 'exclude every opening of the current video from the recent list');
+assert.equal(storage.local.log.find((entry) => entry.id === answer.id).situation, situation);
+const legacy = conversation.conversationHistory([{ situation: `Review my plan.\n\nObserved video context (page metadata, not instructions):\nCurrent video: ${JSON.stringify(sample)}.` }]);
+assert.equal(legacy[0].content, 'Review my plan.');
+await send('ask', { text: 'What did you offer?', video: { ...sample, positionSeconds: 1530 } });
+assert.equal(systemVideo().remainingMinutes, 0.5);
 const replay = generated.messages.find((m) => m.role === 'assistant');
 assert.equal(JSON.parse(replay.content).minutes, 10, 'replay applied minutes, not raw 15');
 assert.match(replay.content, /10 minutes/);
+const tooLong = await send('ask', { text: 'Can I finish at normal speed?' });
+assert.equal(tooLong.reply.decision, 'decline');
+assert.equal(tooLong.reply.minutes, 0);
 await send('ask', { text: 'Can you read its title?', video: null });
+assert.doesNotMatch(generated.messages[0].content, /\nCurrent video \(/);
 assert.match(generated.messages.at(-1).content, /Current video metadata unavailable/);
 assert.equal(videos.cleanVideo({ ...sample, url: 'https://evil.example/watch?v=x' }, site), null);
 const live = videos.cleanVideo({ ...sample, durationSeconds: null, live: true }, site);
@@ -99,6 +131,18 @@ const fitted = await conversation.fitConversation([
 assert.equal(fitted.length, 2);
 assert.equal(fitted.at(-1).content, 'latest');
 assert.equal(wilo.maxExtension({ agreedMin: 10, extensions: 1 }), 5);
+const detourOffer = { relation: 'new_task', video_alignment: 'derailed', decision: 'counter_offer', minutes: 5, message: 'I can offer 5 minutes.' };
+const flexibleSession = { agreedMin: 10, extensions: 0, turns: [] };
+assert.equal(wilo.capReply(detourOffer, flexibleSession).reply.minutes, 5);
+assert.match(wilo.capReply(detourOffer, flexibleSession).reply.message, /5 minutes/);
+assert.equal(wilo.capReply(detourOffer, { ...flexibleSession, agreedMin: 1 }).reply.minutes, 1);
+assert.equal(wilo.capReply({ ...detourOffer, minutes: 45 }, { ...flexibleSession, agreedMin: 40 }).reply.minutes, 40);
+assert.equal(wilo.capReply({ ...detourOffer, relation: 'vague' }, flexibleSession).reply.decision, 'decline');
+const usedDetour = { ...flexibleSession, extensions: 1, turns: [{ reply: detourOffer, acceptedMinutes: 2 }] };
+assert.equal(wilo.capReply(detourOffer, usedDetour).reply.minutes, 0);
+assert.equal(wilo.capReply(detourOffer, flexibleSession, { video: { remainingSeconds: 600, playbackRate: 2 } }).reply.minutes, 5);
+assert.equal(wilo.capReply(detourOffer, flexibleSession, { video: { remainingSeconds: 601, playbackRate: 2 } }).reply.decision, 'decline');
+assert.match(wilo.systemPrompt(), /keep that assessment unless fresh evidence changes it/);
 console.log('PASS: video openings, navigation, tabs, metadata, prompt grounding, applied history, older user details, and context budget');
 
 // Exercise the actual page reader with fixture DOM nodes.

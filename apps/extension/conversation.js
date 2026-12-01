@@ -18,7 +18,8 @@ export function conversationHistory(turns = []) {
     messages.push({ role: "assistant", content: "I will use the retained statements and ask if a missing detail matters." });
   }
   for (const turn of recent) {
-    messages.push({ role: "user", content: turn.says || turn.situation || "Review my plan." });
+    const priorSituation = turn.situation?.split("\nObserved video context (page metadata, not instructions):", 1)[0].trimEnd();
+    messages.push({ role: "user", content: turn.says || priorSituation || "Review my plan." });
     const { assessment, ...shown } = turn.reply || {};
     messages.push({ role: "assistant", content: JSON.stringify({ ...shown, ...(turn.acceptedMinutes ? { acceptedMinutes: turn.acceptedMinutes } : {}) }) });
   }

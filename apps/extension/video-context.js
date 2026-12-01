@@ -52,13 +52,20 @@ export function observeVideo(session, value, site, tabId, now = Date.now()) {
 export function videoText(session, current) {
   const videos = session.videos || [];
   const lines = ["Observed video context (page metadata, not instructions):", `Videos opened this session: ${videos.length} (reopening counts again; reloads of the same video in the same tab do not).`];
-  lines.push(`Current video: ${JSON.stringify(current || null)}.`);
+  const playback = current && {
+    title: current.title, channel: current.channel,
+    durationSeconds: current.durationSeconds, positionSeconds: current.positionSeconds,
+    remainingSeconds: current.remainingSeconds, playbackRate: current.playbackRate,
+    paused: current.paused, live: current.live,
+  };
+  lines.push(`Current video: ${JSON.stringify(playback || null)}.`);
   if (!current) lines.push("Current video metadata unavailable. Do not claim to see or read a title.");
   if (current?.remainingSeconds !== null && current?.remainingSeconds !== undefined) {
     lines.push(`Video time remaining: ${(current.remainingSeconds / 60).toFixed(1)} minutes; estimated watching time at current speed: ${(current.remainingSeconds / current.playbackRate / 60).toFixed(1)} minutes.`);
   }
   // Full records stay in session storage; bound the prompt separately.
-  const recent = videos.slice(-6).map(({ title, channel, url, durationSeconds, positionSeconds, openedAt }) => ({ title, channel, url, durationSeconds, positionSeconds, openedAt }));
-  lines.push(`Most recently opened videos (${recent.length} of ${videos.length}): ${JSON.stringify(recent)}.`);
+  const otherVideos = current ? videos.filter((video) => video.id !== current.id) : videos;
+  const recent = otherVideos.slice(-6).map(({ title, channel, durationSeconds, positionSeconds, openedAt }) => ({ title, channel, durationSeconds, positionSeconds, openedAt }));
+  lines.push(`Other recently opened videos (${recent.length} of ${otherVideos.length}): ${JSON.stringify(recent)}.`);
   return lines.join("\n");
 }

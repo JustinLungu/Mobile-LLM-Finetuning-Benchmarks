@@ -231,14 +231,14 @@
 
   // --- Start: declare an intent and a time ----------------------------------
 
-  // The first time ever: offer three tap questions so Wilo knows a bit about
+  // The first time ever: offer setup questions so Wilo knows a bit about
   // the user. Skippable; then the normal start screen.
   function showOnboarding(questions, then) {
     show("start");
     const answers = {};
     card.innerHTML = `
       <h1>Hi, I'm Wilo 👋</h1>
-      <p class="sub">I help you use ${esc(appName())} on purpose. Want me to get to know you a bit first? It's 4 quick questions.</p>
+      <p class="sub">I help you use ${esc(appName())} on purpose. Want me to get to know you a bit first? It's ${questions.length} quick questions.</p>
       <div class="row">
         <button class="alt" id="skip">Not now</button>
         <button class="main" id="sure">Sure</button>
@@ -255,24 +255,50 @@
         return;
       }
       const q = questions[i];
+      const selected = new Set();
       card.innerHTML = `
         <p class="sub">Let's get to know each other a bit · ${i + 1} of ${questions.length}</p>
         <h1>${esc(q.text)}</h1>
-        <div class="chips" style="margin-top: 14px;">
-          ${q.options.map((o, n) => `<button class="chip" data-n="${n}">${esc(o)}</button>`).join("")}
-        </div>
-        ${ownWords("Or in your own words…")}
+        ${q.multiple ? '<p class="sub">Choose as many as you like.</p>' : ""}
+        ${q.options.length ? `<div class="chips" style="margin-top: 14px;">
+          ${q.options.map((o, n) => `<button class="chip" data-n="${n}"${q.multiple ? ' aria-pressed="false"' : ""}>${esc(o)}</button>`).join("")}
+        </div>` : ""}
+        ${q.multiple ? '<input id="own-value" maxlength="300" aria-label="Add your own value" placeholder="Add your own…" style="margin-top: 14px;" />' : ownWords(q.options.length ? "Or in your own words…" : "For example, dinner at 17:00")}
+        ${q.multiple ? '<div class="row"><button class="main" id="continue-setup" disabled>Continue</button></div>' : ""}
         <button class="link" id="skip-one">Skip this one</button>`;
+      const next = root.getElementById("continue-setup");
+      const ownValue = root.getElementById("own-value");
+      const updateNext = () => { next.disabled = !selected.size && !ownValue.value.trim(); };
       root.querySelectorAll(".chip").forEach((chip) =>
         chip.addEventListener("click", () => {
-          answers[q.key] = q.options[Number(chip.dataset.n)];
+          const option = q.options[Number(chip.dataset.n)];
+          if (q.multiple) {
+            const pressed = chip.classList.toggle("on");
+            chip.setAttribute("aria-pressed", String(pressed));
+            if (pressed) selected.add(option);
+            else selected.delete(option);
+            updateNext();
+            return;
+          }
+          answers[q.key] = option;
           ask(i + 1);
         }),
       );
-      wireOwnWords(card, (text) => {
-        answers[q.key] = text;
-        ask(i + 1);
-      });
+      if (q.multiple) {
+        ownValue.addEventListener("input", updateNext);
+        ownValue.addEventListener("keydown", (e) => { if (e.key === "Enter") next.click(); });
+        next.addEventListener("click", () => {
+          const custom = ownValue.value.trim();
+          if (custom) selected.add(custom);
+          answers[q.key] = [...selected];
+          ask(i + 1);
+        });
+      } else {
+        wireOwnWords(card, (text) => {
+          answers[q.key] = text;
+          ask(i + 1);
+        });
+      }
       root.getElementById("skip-one").addEventListener("click", () => ask(i + 1));
     }
   }

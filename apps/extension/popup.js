@@ -20,6 +20,10 @@ function showModel(model) {
   let text = "Starting…", detail = "", width = 0, showBar = true;
   if (!model) {
     text = "Starting…";
+  } else if (model.state === "checking-cache") {
+    text = "Checking for a saved model…";
+    detail = name;
+    showBar = false;
   } else if (model.state === "downloading") {
     const pct = model.total ? Math.round((100 * model.loaded) / model.total) : 0;
     text = `Getting Wilo ready: downloading ${pct}% of ${gb(model.total || 0)}`;
