@@ -17,11 +17,6 @@ When Wilo can't ask a tab (discarded, not loaded yet, or no answer within 2 s), 
 
 ## Improvements
 
-### Ask old tabs in parallel at boot
-`background.js`, `settleOpen` (~line 587).
-
-`settleOpen` asks each old tab in turn, waiting up to 2 s per tab that doesn't answer, and `boot()` runs first in the `serial` queue. With 10 hung tabs, boot takes about 20 s, and status check-ins, tab events and handlers wait behind it, so the start screen and time-up UI are late. Ask all tabs at once with `Promise.allSettled`, then process the results.
-
 ### Log plan-review entries inside `serial`
 `background.js`, `reviewPlan` (~line 211).
 
