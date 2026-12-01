@@ -123,6 +123,7 @@ async function sendLoad() {
     type: "load",
     model: await modelToLoad(),
     noSchema: !!settings.noSchema, // test only, see offscreen.js
+    gpuFailedOn: (await chrome.storage.local.get("gpuFailedOn")).gpuFailedOn || "", // see gpuCheck in offscreen.js
     system: systemPrompt(await currentNote()),
     max_tokens: CONFIG.maxTokens,
   });
@@ -779,7 +780,11 @@ const handlers = {
   },
 
   async "model-status"(msg) {
-    const { from, type, ...status } = msg;
+    const { from, type, gpuFailedOn, gpuWorks, ...status } = msg;
+    // Remember a GPU that failed on this Chrome version, so the next start
+    // doesn't wait up to 90 s for it again (offscreen.js, gpuCheck).
+    if (gpuFailedOn) await chrome.storage.local.set({ gpuFailedOn });
+    if (gpuWorks) await chrome.storage.local.remove("gpuFailedOn");
     await chrome.storage.session.set({ model: { ...status, updatedAt: Date.now() } });
     return {};
   },
