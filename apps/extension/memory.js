@@ -1,5 +1,5 @@
 // What Wilo knows about the user, written automatically. Three sources:
-//   1. onboarding: three tap-to-answer questions the very first time (optional)
+//   1. onboarding: optional questions on the first start screen
 //   2. learned: typical session lengths and patterns, from finished sessions
 //   3. check-in questions: Wilo occasionally asks about something it noticed
 //      (at most one a day, on the start screen only, always skippable)
@@ -31,9 +31,15 @@ export const ONBOARDING = [
   },
   {
     key: "hobby",
-    label: "Enjoys",
-    text: "What do you enjoy besides social media?",
+    label: "Values",
+    text: "What do you value?",
     options: ["Reading", "Sport", "Music", "Seeing friends"],
+    multiple: true,
+  },
+  {
+    key: "next",
+    text: "Anything planned for later today?",
+    options: [],
   },
 ];
 
@@ -166,6 +172,22 @@ function learned(log) {
 
 // --- The note ------------------------------------------------------------------
 
+function rememberedPlans(log) {
+  const plans = new Set();
+  for (const entry of [...log].reverse()) {
+    const legacyNext = entry.kind === "plan-review" && entry.next === undefined
+      ? entry.situation?.match(/^Next event: (.+)\.$/m)?.[1] : null;
+    const next = entry.kind === "onboarding" ? entry.answers?.next : entry.next ?? legacyNext;
+    if (typeof next !== "string" || !next.trim() || !entry.at) continue;
+    if (legacyNext === "nothing planned") continue;
+    const date = new Date(entry.at);
+    if (!Number.isFinite(date.getTime())) continue;
+    plans.add(`${date.toDateString()} ${JSON.stringify(next.trim())}`);
+    if (plans.size === 4) break;
+  }
+  return [...plans];
+}
+
 export function memoryNote(profile, log) {
   const a = (profile.onboarding && profile.onboarding.answers) || {};
   const schedule = [];
@@ -179,7 +201,8 @@ export function memoryNote(profile, log) {
   const STRICT = { Gentle: "wants Wilo to be gentle", Balanced: "wants Wilo balanced between gentle and strict", Strict: "wants Wilo to be strict" };
   if (a.strictness) preferences.push(typed("strictness") || STRICT[a.strictness]);
   if (a.help) preferences.push(typed("help") || `mostly wants help with ${a.help.toLowerCase()}`);
-  if (a.hobby) preferences.push(typed("hobby") || `enjoys ${a.hobby.toLowerCase()}`);
+  const values = (Array.isArray(a.hobby) ? a.hobby : [a.hobby]).filter((value) => typeof value === "string" && value.trim());
+  if (values.length) preferences.push(`values ${values.map((value) => JSON.stringify(value)).join(", ")}`);
   for (const f of profile.facts || []) (f.section === "schedule" ? schedule : preferences).push(f.text);
   const { typical, patterns } = learned(log);
 
@@ -191,6 +214,8 @@ export function memoryNote(profile, log) {
   if ((profile.rules || []).length) {
     lines.push(`Their rules: free time without needing a reason on ${profile.rules.map(describeRule).join(", ")}.`);
   }
+  const plans = rememberedPlans(log);
+  if (plans.length) lines.push(`Previously stated plans (date stated, newest first): ${plans.join("; ")}.`);
   const now = Date.now();
   const recent = recentSessions(log, now);
   if (recent.length) lines.push(`Recently: ${recent.map(recentLine).join("; ")}.`);

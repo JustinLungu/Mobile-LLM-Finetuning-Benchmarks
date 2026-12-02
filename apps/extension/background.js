@@ -7,6 +7,8 @@
 //   storage.local    settings (model, memory note), the log, and a copy of
 //                    the open sessions (openState). Kept.
 
+import { cleanVideo, observeVideo, videoText } from "./video-context.js";
+import { conversationHistory } from "./conversation.js";
 import { CONFIG } from "./generated/config.js";
 import { PLAN_SCHEMA, REPLY_SCHEMA, SITES, capPlan, capReply, modelByKey, planText, situationText, systemPrompt } from "./wilo.js";
 import { ONBOARDING, cleanRule, freeWindowNow, memoryNote, nextQuestion, recentSessions, recordAnswer } from "./memory.js";
@@ -62,7 +64,14 @@ async function getSessions() {
   return sessions || {};
 }
 
-async function updateSession(site, change) {
+let sessionWrites = Promise.resolve();
+function updateSession(site, change) {
+  const result = sessionWrites.then(() => writeSession(site, change));
+  sessionWrites = result.catch(() => {});
+  return result;
+}
+
+async function writeSession(site, change) {
   const sessions = await getSessions();
   sessions[site] = change(sessions[site]);
   if (!sessions[site]) delete sessions[site];
@@ -141,6 +150,7 @@ async function restartModel() {
 function fallbackReply(reason) {
   return {
     relation: "vague",
+    video_alignment: "unclear",
     assessment: `No model reply (${reason}).`,
     decision: "counter_offer",
     minutes: 5,
@@ -153,6 +163,7 @@ function parseReply(raw) {
   for (const field of REPLY_SCHEMA.required) {
     if (!(field in reply)) throw new Error(`missing ${field}`);
   }
+  if (!REPLY_SCHEMA.properties.video_alignment.enum.includes(reply.video_alignment)) throw new Error("invalid video_alignment");
   reply.minutes = Math.max(0, Math.min(240, Math.round(Number(reply.minutes) || 0)));
   // A grant of 0 minutes isn't a grant.
   if (reply.decision === "grant" && reply.minutes === 0) reply.minutes = 5;
@@ -160,27 +171,15 @@ function parseReply(raw) {
   return reply;
 }
 
-// Wilo sees the whole conversation of the session, up to this many exchanges
-// back (about 120 tokens each, well within the model's 4096-token window).
-const HISTORY_TURNS = 12;
-
-async function askWilo(site, userSays) {
+async function askWilo(site, userSays, video) {
   const clears = logClears;
   const sessions = await getSessions();
   const session = sessions[site];
   if (!session) return { error: "no session" };
-  const system = systemPrompt(await currentNote());
-  const user = situationText(session, userSays);
-  // Earlier exchanges, in the same format: each user turn is the situation at
-  // that moment plus what they said, each Wilo turn is its JSON reply.
-  // Fallback replies (no model) are left out: Wilo never said them.
-  const history = session.turns
-    .filter((t) => t.raw)
-    .slice(-HISTORY_TURNS)
-    .flatMap((t) => [
-      { role: "user", content: t.situation },
-      { role: "assistant", content: t.raw },
-    ]);
+  const currentVideo = cleanVideo(video, site);
+  const system = systemPrompt(await currentNote(), currentVideo);
+  const user = situationText(session, userSays, new Date(), videoText(session, currentVideo));
+  const history = conversationHistory(session.turns);
   const messages = [{ role: "system", content: system }, ...history, { role: "user", content: user }];
 
   const { model } = await chrome.storage.session.get("model");
@@ -200,7 +199,7 @@ async function askWilo(site, userSays) {
   }
 
   // Safety net: limit how many minutes Wilo can give (see capReply).
-  const capped = capReply(reply, session);
+  const capped = capReply(reply, session, { fallback: !!error, video: currentVideo });
   reply = capped.reply;
 
   const turn = {
@@ -254,6 +253,9 @@ async function extend(site, minutes) {
   return updateSession(site, (s) => s && {
     ...s,
     endsAt: Date.now() + minutes * 60000,
+    grantedExtraMin: (s.grantedExtraMin || 0) + minutes,
+    lastExtensionMin: minutes,
+    turns: s.turns.map((turn, i) => i === s.turns.length - 1 ? { ...turn, acceptedMinutes: minutes } : turn),
     extensions: s.extensions + 1,
     declines: 0,
   });
@@ -277,17 +279,15 @@ async function setPlan(site, plan) {
   await saveOpen({ plans });
 }
 
-async function reviewPlan(site, userSays) {
+async function reviewPlan(site, userSays, video) {
   const clears = logClears;
   const plan = (await getPlans())[site];
   if (!plan) return { error: "no plan" };
   const note = await currentNote();
-  const user = planText(plan, userSays);
-  const history = plan.turns.filter((t) => t.raw).flatMap((t) => [
-    { role: "user", content: t.situation },
-    { role: "assistant", content: t.raw },
-  ]);
-  const messages = [{ role: "system", content: systemPrompt(note) }, ...history, { role: "user", content: user }];
+  const currentVideo = cleanVideo(video, site);
+  const user = planText(plan, userSays) + "\n\n" + videoText({}, currentVideo);
+  const history = conversationHistory(plan.turns);
+  const messages = [{ role: "system", content: systemPrompt(note, currentVideo) }, ...history, { role: "user", content: user }];
 
   const { model } = await chrome.storage.session.get("model");
   let reply, result = null, error = null;
@@ -331,7 +331,7 @@ async function reviewPlan(site, userSays) {
     await setPlan(site, { ...current, turns: [...current.turns, turn] });
     return true;
   });
-  if (clears === logClears) await appendLog({ kind: "plan-review", site, app: plan.app, ...turn, timings: result && result.timings, discarded: applied ? undefined : true });
+  if (clears === logClears) await appendLog({ kind: "plan-review", site, app: plan.app, next: plan.next, ...turn, timings: result && result.timings, discarded: applied ? undefined : true });
   if (!applied) return { error: "plan changed", stale: true };
   return { reply, id: turn.id, fallback: !!error };
 }
@@ -348,6 +348,8 @@ function newSession(app, intent, next, minutes, now, extra = {}) {
     extensions: 0,
     declines: 0,
     lastSeen: now,
+    videos: [],
+    tabVideos: {},
     turns: [], // every exchange with Wilo in this session
     conversationFrom: 0, // where the current time-up conversation starts in turns
     ...extra,
@@ -379,6 +381,7 @@ async function endSession(site, s, reason, how = null) {
     reason,
     how,
     fastForwarded: !!s.fastForwarded,
+    videos: s.videos || [],
   });
   await updateSession(site, () => undefined);
 }
@@ -773,6 +776,7 @@ async function settleOpen(openState) {
 // --- Messages from the content scripts, the popup and the offscreen page ----
 
 const handlers = {
+  async "video-context"() { return {}; },
   // Offscreen page started: tell it which model to load.
   async hello() {
     sendLoad().catch(() => {});
@@ -812,7 +816,7 @@ const handlers = {
       const d = new Date(now);
       await appendLog({ kind: "start", site: msg.site, app, intent: started.intent, minutes: free.minutesLeft, next: "", hour: d.getHours(), weekday: d.getDay(), free: true });
       const hobby = profile.onboarding.answers && profile.onboarding.answers.hobby;
-      return { session: started, now, freeStart: { until: free.rule.to, hobby: hobby || null } };
+      return { session: started, now, freeStart: { until: free.rule.to, hobby: (Array.isArray(hobby) ? hobby[0] : hobby) || null } };
     }
 
     const onboarding = profile.onboarding.offered ? null : ONBOARDING;
@@ -829,7 +833,7 @@ const handlers = {
     return { session: null, now, onboarding, question, welcomeBack, plan };
   },
 
-  // First start screen: the three tap questions, or null if skipped.
+  // First start screen: the setup answers, or null if skipped.
   async onboarding(msg) {
     const answers = msg.answers && typeof msg.answers === "object" ? msg.answers : {};
     const profile = await getProfile();
@@ -911,12 +915,12 @@ const handlers = {
       turns: [],
       lastSeen: Date.now(),
     }));
-    return reviewPlan(msg.site, null);
+    return reviewPlan(msg.site, null, msg.video);
   },
 
   // The user answers Wilo's question or explains more about the plan.
   async "plan-reply"(msg) {
-    return reviewPlan(msg.site, String(msg.text || "").slice(0, 500));
+    return reviewPlan(msg.site, String(msg.text || "").slice(0, 500), msg.video);
   },
 
   // The plan is agreed: start the session with the agreed minutes. The plan
@@ -960,7 +964,7 @@ const handlers = {
   },
 
   async ask(msg) {
-    return askWilo(msg.site, String(msg.text || "").slice(0, 500));
+    return askWilo(msg.site, String(msg.text || "").slice(0, 500), msg.video);
   },
 
   // The user took Wilo's counter-offer.
@@ -1121,7 +1125,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target === "offscreen") return false; // meant for the model page
   const handler = handlers[msg.type];
   if (!handler) return false;
-  handler(msg, sender).then(sendResponse, (e) => sendResponse({ error: String((e && e.message) || e) }));
+  (async () => {
+    const fromPage = sender.tab && sender.url && new URL(sender.url).hostname === msg.site && SITES[msg.site];
+    const observed = fromPage && Object.hasOwn(msg, "video") && msg.video !== undefined;
+    if (observed) await serial(() => updateSession(msg.site, (s) => s && observeVideo(s, msg.video, msg.site, sender.tab.id)));
+    const result = await handler(msg, sender);
+    // Starting a session also counts the video already open in this tab.
+    if (observed && result?.session) {
+      result.session = await serial(() => updateSession(msg.site, (s) => s?.id === result.session.id ? observeVideo(s, msg.video, msg.site, sender.tab.id) : s));
+    }
+    return result;
+  })().then(sendResponse, (e) => sendResponse({ error: String((e && e.message) || e) }));
   return true;
 });
 
