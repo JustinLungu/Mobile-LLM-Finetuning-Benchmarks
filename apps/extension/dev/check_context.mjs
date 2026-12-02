@@ -8,13 +8,18 @@ const spec = JSON.parse(await readFile(new URL('../../spec/wilo_prompt.json', ro
 const storage = { session: {}, local: {} };
 let listener;
 let generated;
+const event = { addListener() {} };
 const context = vm.createContext({
   console, URL, URLSearchParams, Date, crypto: globalThis.crypto, setTimeout: () => {},
   chrome: {
     storage: Object.fromEntries(['session', 'local'].map((area) => [area, {
       setAccessLevel() {},
-      async get(key) { return structuredClone({ [key]: storage[area][key] }); },
+      async get(key) {
+        const keys = Array.isArray(key) ? key : [key];
+        return structuredClone(Object.fromEntries(keys.map((name) => [name, storage[area][name]])));
+      },
       async set(value) { Object.assign(storage[area], structuredClone(value)); },
+      async remove(key) { delete storage[area][key]; },
     }])),
     runtime: {
       onMessage: { addListener(fn) { listener = fn; } },
@@ -32,7 +37,8 @@ const context = vm.createContext({
         return {};
       },
     },
-    tabs: { onActivated: { addListener() {} } },
+    tabs: { onActivated: event, onRemoved: event, onUpdated: event, onReplaced: event },
+    alarms: { onAlarm: event },
   },
 });
 const modules = new Map();

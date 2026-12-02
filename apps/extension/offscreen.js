@@ -9,6 +9,10 @@ let wllama = null;
 let loading = null; // Promise while a model loads
 let current = null; // { key, url } of the loaded model
 let maxTokens = 128;
+// Test only (settings.noSchema, check_extension.py --no-schema): answer
+// without forcing the JSON format, to measure what forcing it costs. Replies
+// then often can't be read, so Wilo falls back to its default answers.
+let noSchema = false;
 
 // --- Downloading the model ---------------------------------------------------
 // wllama can download by itself, but in one long stream: on a slow or flaky
@@ -123,29 +127,41 @@ function status(fields) {
   chrome.runtime.sendMessage({ from: "offscreen", type: "model-status", ...fields }).catch(() => {});
 }
 
-// Whether to try the GPU, and why not. Chrome can expose WebGPU
-// (navigator.gpu) and still refuse to hand out a GPU, e.g. after a graphics
-// driver hiccup until Chrome restarts; wllama then fails without returning,
-// so we check for an adapter before loading the model on any platform.
-async function gpuCheck() {
-  if (!navigator.gpu) return { gpu: false, note: "this Chrome doesn't support WebGPU" };
-  try {
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
-    if (adapter) {
-      if (!adapter.features.has("shader-f16")) {
-        return { gpu: false, note: "Chrome's WebGPU adapter does not expose shader-f16" };
-      }
-      return { gpu: true, note: "" };
-    }
-  } catch {}
-  return { gpu: false, note: "no GPU available right now; restarting Chrome may help" };
+// Chrome's major version, e.g. "144". A GPU that failed is tried again after
+// a Chrome update, since an update is often what fixes it.
+function chromeVersion() {
+  const brand = navigator.userAgentData && navigator.userAgentData.brands.find((b) => /chrom/i.test(b.brand));
+  return brand ? brand.version : (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || "";
 }
 
-async function withTimeout(promise, ms, stage) {
+// Whether to try the GPU, and why not, the same on every system: Mac,
+// Windows and Linux (Chrome offers WebGPU on more and more Linux computers).
+// Chrome can expose WebGPU (navigator.gpu) and still refuse to hand out a
+// GPU, e.g. after a graphics driver hiccup until Chrome restarts; wllama
+// then fails without returning, so we check ourselves first. Where Chrome
+// has no GPU to offer, asking makes it log "No available adapters" in the
+// extension's error list: harmless. `failedOn`: the Chrome version on which
+// loading on the GPU failed before, so we don't wait for it again.
+async function gpuCheck(failedOn) {
+  if (failedOn && failedOn === chromeVersion()) {
+    return { gpu: false, note: "the GPU failed on this computer before; Wilo tries it again after a Chrome update" };
+  }
+  if (!navigator.gpu) return { gpu: false, note: "this Chrome doesn't support WebGPU" };
+  try {
+    const adapter = await withTimeout(navigator.gpu.requestAdapter({ powerPreference: "high-performance" }), 5000, "WebGPU adapter check timed out");
+    if (adapter && !adapter.features.has("shader-f16")) {
+      return { gpu: false, note: "Chrome's WebGPU adapter does not expose shader-f16" };
+    }
+    if (adapter) return { gpu: true, note: "" };
+  } catch {}
+  return { gpu: false, note: "Chrome offers no GPU on this computer right now" };
+}
+
+async function withTimeout(promise, ms, message) {
   let timer;
   try {
     return await Promise.race([promise, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${stage} exceeded the 90 s GPU startup limit`)), ms);
+      timer = setTimeout(() => reject(new Error(message)), ms);
     })]);
   } finally {
     clearTimeout(timer);
@@ -161,7 +177,7 @@ async function startEngine(file, system, useGpu, reportStage) {
     reportStage(stage);
     const start = performance.now();
     const operation = run();
-    if (useGpu) await withTimeout(operation, Math.max(0, deadline - start), stage);
+    if (useGpu) await withTimeout(operation, Math.max(0, deadline - start), `${stage} exceeded the 90 s GPU startup limit`);
     else await operation;
     return Math.round(performance.now() - start);
   };
@@ -190,8 +206,9 @@ async function startEngine(file, system, useGpu, reportStage) {
   }
 }
 
-async function load({ model, system, max_tokens }) {
+async function load({ model, system, max_tokens, noSchema: skipSchema, gpuFailedOn }) {
   maxTokens = max_tokens || maxTokens;
+  noSchema = !!skipSchema;
   if (current && current.url === model.url) return;
   if (loading) return loading;
   loading = (async () => {
@@ -201,7 +218,8 @@ async function load({ model, system, max_tokens }) {
         status({ state: "downloading", key: model.key, loaded, total, note }),
       );
       status({ state: "warming", key: model.key, note: "loading model from disk" });
-      let { gpu, note: gpuNote } = await gpuCheck();
+      let { gpu, note: gpuNote } = await gpuCheck(gpuFailedOn);
+      let failedNow = false;
       const reportStage = (note) => status({ state: "warming", key: model.key, note });
       let started;
       if (wllama) await wllama.exit().catch(() => {});
@@ -210,7 +228,8 @@ async function load({ model, system, max_tokens }) {
           started = await startEngine(file, system, true, reportStage);
         } catch (e) {
           gpu = false;
-          gpuNote = `the GPU failed (${(e && e.message) || e}); restarting Chrome may help`;
+          failedNow = true;
+          gpuNote = `the GPU failed (${(e && e.message) || e}); Wilo tries it again after a Chrome update`;
         }
       }
       if (!gpu) started = await startEngine(file, system, false, reportStage);
@@ -224,6 +243,9 @@ async function load({ model, system, max_tokens }) {
         multithread: wllama.isMultithread(),
         gpu,
         gpuNote,
+        // For the background script to remember: skip the GPU next time on
+        // this Chrome version, or forget an old failure once it works.
+        ...(failedNow ? { gpuFailedOn: chromeVersion() } : gpu ? { gpuWorks: true } : {}),
       });
     } catch (e) {
       current = null;
@@ -249,10 +271,24 @@ async function generate({ messages, schema }) {
     // Low but not zero: Wilo's wording varies a little between replies, while
     // its decisions stay stable.
     temperature: 0.3,
-    response_format: { type: "json_schema", json_schema: { name: "wilo_reply", schema, strict: true } },
+    ...(noSchema ? {} : { response_format: { type: "json_schema", json_schema: { name: "wilo_reply", schema, strict: true } } }),
   });
   const raw = res.choices[0].message.content || "";
-  return { raw, ms: Math.round(performance.now() - t0), timings: res.timings || null, model: current.key };
+  const ms = Math.round(performance.now() - t0);
+  return { raw, ms, timings: withFirstWord(res.timings, raw, ms), model: current.key };
+}
+
+// When the user could start reading if the reply were shown as it's written:
+// the total time minus the time spent writing from the start of the
+// message's text onwards. An estimate: it assumes each character of the reply
+// takes the same time to write.
+function withFirstWord(timings, raw, ms) {
+  if (!timings) return null;
+  const start = raw.search(/"message"\s*:\s*"/);
+  if (start < 0 || !raw.length) return timings;
+  const textStart = raw.indexOf('"', raw.indexOf(":", start)) + 1;
+  const after = (raw.length - textStart) / raw.length;
+  return { ...timings, first_word_ms: Math.round(ms - timings.predicted_ms * after) };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

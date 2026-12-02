@@ -93,12 +93,13 @@ export function cleanRule(r) {
 
 const RECENT_HOURS = 3;
 
-function ago(ms) {
-  const min = Math.round(ms / 60000);
-  if (min < 1) return "less than a minute ago";
-  if (min < 60) return `${min} minute${min === 1 ? "" : "s"} ago`;
-  const h = Math.round(min / 60);
-  return `${h} hour${h === 1 ? "" : "s"} ago`;
+// The clock time a session ended, e.g. "at 14:05". Not "3 minutes ago": the
+// note is part of Wilo's instructions, and a note that changes every minute
+// makes the model read all of it again for each reply instead of reusing it.
+// Each message gives the current time, so Wilo can still tell how long ago.
+function at(time) {
+  const d = new Date(time);
+  return `at ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
 const DECISION_WORDS = { grant: "more time", counter_offer: "a shorter offer", decline: "no extra time" };
@@ -109,8 +110,8 @@ export function recentSessions(log, now = Date.now(), hours = RECENT_HOURS) {
     .slice(-3);
 }
 
-function recentLine(e, now) {
-  let line = `left ${e.app} ${ago(now - e.endedAt)}`;
+function recentLine(e) {
+  let line = `left ${e.app} ${at(e.endedAt)}`;
   if (e.intent) line += ` after planning ${e.agreedMin} minutes for "${e.intent}"`;
   if (!e.fastForwarded && e.usedMin) line += ` and using ${e.usedMin}`;
   const extras = [];
@@ -217,7 +218,7 @@ export function memoryNote(profile, log) {
   if (plans.length) lines.push(`Previously stated plans (date stated, newest first): ${plans.join("; ")}.`);
   const now = Date.now();
   const recent = recentSessions(log, now);
-  if (recent.length) lines.push(`Recently: ${recent.map((e) => recentLine(e, now)).join("; ")}.`);
+  if (recent.length) lines.push(`Recently: ${recent.map(recentLine).join("; ")}.`);
   return lines.join("\n");
 }
 

@@ -63,7 +63,8 @@ function showSessions(sessions) {
 async function showLogCount() {
   const { log = [] } = await chrome.storage.local.get("log");
   const n = log.filter((e) => e.kind === "conversation").length;
-  $("log-count").textContent = `${n} conversation${n === 1 ? "" : "s"} so far.`;
+  const c = log.filter((e) => e.kind === "comment").length;
+  $("log-count").textContent = `${n} conversation${n === 1 ? "" : "s"}` + (c ? ` and ${c} comment${c === 1 ? "" : "s"}` : "") + " so far.";
 }
 
 async function init() {
@@ -143,18 +144,84 @@ async function init() {
     window.close();
   });
 
-  $("download").addEventListener("click", async () => {
-    const { log = [] } = await chrome.storage.local.get("log");
-    const blob = new Blob([JSON.stringify(log, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `wilo-conversations-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
+  // Comments for the team: the draft is kept while typing (so closing the
+  // popup loses nothing), and becomes a log entry on "Add comment", or on
+  // Send / Save a copy so typed text is never left out of the file.
+  const { commentDraft = "" } = await chrome.storage.local.get("commentDraft");
+  $("comment").value = commentDraft;
+  let draftTimer = null;
+  const saveDraft = () => chrome.storage.local.set({ commentDraft: $("comment").value });
+  $("comment").addEventListener("input", () => {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 300);
+  });
+  const addPendingComment = async () => {
+    clearTimeout(draftTimer);
+    const text = $("comment").value.trim();
+    if (!text) return false;
+    const res = await chrome.runtime.sendMessage({ type: "add-comment", text });
+    if (!res || !res.ok) { await saveDraft(); return false; }
+    $("comment").value = "";
+    return true;
+  };
+  $("add-comment").addEventListener("click", async () => {
+    if (!(await addPendingComment())) return;
+    $("add-comment").textContent = "✅ Added, thank you!";
+    setTimeout(() => ($("add-comment").textContent = "Add comment"), 2000);
   });
 
+  // Send to the team's SWITCHdrive folder; if that's not possible, fall back
+  // to saving a file the tester emails us.
+  // Same file, same name as what "send-log" uploads, so the tester reads
+  // exactly what we get and the emailed copy carries the study ID.
+  const saveCopy = async () => {
+    await addPendingComment();
+    let { name, body } = (await chrome.runtime.sendMessage({ type: "study-payload" })) || {};
+    if (!body) {
+      // Background didn't answer: save the bare log rather than nothing.
+      const { log = [] } = await chrome.storage.local.get("log");
+      name = `wilo-conversations-${new Date().toISOString().slice(0, 10)}.json`;
+      body = JSON.stringify(log, null, 2);
+    }
+    const blob = new Blob([body], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+  };
+  const showSent = async () => {
+    const { lastSent } = await chrome.storage.local.get("lastSent");
+    const { id } = (await chrome.runtime.sendMessage({ type: "study-id" })) || {};
+    $("sent").textContent = (lastSent ? `Last sent: ${new Date(lastSent).toLocaleString()}. ` : "") + (id ? `Your study ID: ${id}` : "");
+  };
+  showSent();
+  $("send").addEventListener("click", async () => {
+    if (!CONFIG.upload) {
+      await saveCopy();
+      $("sent").textContent = "Saved to your Downloads folder. Please email it to us.";
+      return;
+    }
+    $("send").disabled = true;
+    $("sent").textContent = "Sending…";
+    await addPendingComment();
+    const res = await chrome.runtime.sendMessage({ type: "send-log" });
+    $("send").disabled = false;
+    if (res && res.sentAt) {
+      await showSent();
+      $("sent").textContent = "✅ Sent, thank you! " + $("sent").textContent;
+    } else {
+      await saveCopy();
+      $("sent").textContent = `❌ Couldn't send (${(res && res.error) || "no answer"}). We saved a file to your Downloads folder instead: please email it to us.`;
+    }
+  });
+  $("save-copy").addEventListener("click", saveCopy);
+
   $("clear").addEventListener("click", async () => {
-    if (confirm("Delete all your saved conversations with Wilo? This can't be undone.")) {
-      await chrome.storage.local.set({ log: [] });
+    if (confirm("Delete all your saved conversations and comments from this computer? This can't be undone. (To delete what you already sent, email us with your study ID.)")) {
+      clearTimeout(draftTimer);
+      await chrome.runtime.sendMessage({ type: "clear-log" });
+      await chrome.storage.local.remove("commentDraft");
+      $("comment").value = "";
     }
   });
 }

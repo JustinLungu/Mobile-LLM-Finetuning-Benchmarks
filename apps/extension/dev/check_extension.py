@@ -12,7 +12,7 @@ What it does:
 4. Prints Wilo's reply and the log entry, and saves a screenshot to
    results/extension/ (git-ignored).
 
-Needs Google Chrome. Uses Chrome's DevTools protocol over a pipe; loading an
+Needs Google Chrome (found on Linux, macOS and Windows, or set CHROME to its path). Uses Chrome's DevTools protocol over a pipe; loading an
 unpacked extension this way needs --enable-unsafe-extension-debugging.
 """
 
@@ -36,6 +36,23 @@ PORT = 8765
 REASON = "My study group just sent the notes and I still need to answer two questions."
 
 
+def find_chrome() -> str:
+    """Where Google Chrome is: $CHROME if set, else the usual name or place on Linux, macOS or Windows."""
+    if os.environ.get("CHROME"):
+        return os.environ["CHROME"]
+    for name in ("google-chrome", "google-chrome-stable", "chrome"):
+        if shutil.which(name):
+            return shutil.which(name)
+    for path in (
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        os.path.expanduser("~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    ):
+        if os.path.exists(path):
+            return path
+    raise SystemExit("error: Google Chrome not found; set CHROME to its path, e.g. CHROME=/path/to/chrome")
+
+
 class Chrome:
     """Minimal DevTools-protocol client over --remote-debugging-pipe."""
 
@@ -48,7 +65,7 @@ class Chrome:
             os.dup2(w_out, 4)
 
         self.proc = subprocess.Popen(
-            ["google-chrome", "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
+            [find_chrome(), "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
              f"--user-data-dir={profile}", "--no-first-run", "--window-size=1280,900", "about:blank"],
             pass_fds=(3, 4), preexec_fn=child_fds, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
@@ -218,6 +235,8 @@ def main() -> int:
     parser.add_argument("--plan-answer", default="I just want to relax for a bit", help="the answer if Wilo asks about the plan")
     parser.add_argument("--flaky-mb", type=int, default=0, help="test server drops each download after this many MB")
     parser.add_argument("--dark", action="store_true", help="show the pages in dark mode")
+    parser.add_argument("--no-schema", action="store_true",
+                        help="test only: don't force the JSON reply format, to measure what it costs (replies then often can't be read)")
     parser.add_argument("--from-hf", action="store_true", help="download the default model from Hugging Face, as testers do")
     args = parser.parse_args()
 
@@ -243,7 +262,8 @@ def main() -> int:
 
         # Use the local model file instead of downloading from Hugging Face.
         url = "" if args.from_hf else model_url
-        chrome.evaluate(sw, f"chrome.storage.local.set({{settings: {{customModelUrl: {json.dumps(url)}}}}}).then(() => wilo.restartModel())")
+        settings = {"customModelUrl": url, **({"noSchema": True} if args.no_schema else {})}
+        chrome.evaluate(sw, f"chrome.storage.local.set({{settings: {json.dumps(settings)}}}).then(() => wilo.restartModel())")
         t0 = time.time()
 
         def model_state():
@@ -331,6 +351,20 @@ def main() -> int:
         print(f"\nWhat Wilo knows (memory note):\n{note}")
         print(f"\nLast reply in the log (Wilo saw {negotiations[-1]['historyTurns']} earlier exchanges):")
         print(json.dumps(negotiations[-1]["reply"], indent=2, ensure_ascii=False))
+        # Where each reply's time went: reading the prompt (minus the part
+        # reused from the previous reply) and writing the answer.
+        print("\nTimings (read = prompt tokens processed, reused = taken from the cache, write = tokens generated):")
+        for i, e in enumerate(negotiations, 1):
+            t = e.get("timings") or {}
+            if not t:
+                print(f"  [{i}] no timings")
+                continue
+            print(
+                f"  [{i}] read {t.get('prompt_n', '?')} tokens in {t.get('prompt_ms', 0) / 1000:.1f} s, "
+                f"reused {t.get('cache_n', '?')}, "
+                f"write {t.get('predicted_n', '?')} tokens in {t.get('predicted_ms', 0) / 1000:.1f} s"
+                + (f", message starts after {t['first_word_ms'] / 1000:.1f} s (estimate)" if "first_word_ms" in t else "")
+            )
         conversations = [e for e in log if e["kind"] == "conversation"]
         if conversations:
             c = conversations[-1]

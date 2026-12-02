@@ -37,9 +37,13 @@
 
   <details>
     <summary>For the study</summary>
-    <p class="hint">Your conversations with Wilo are saved on this computer as you go (with your note and your 👍/👎). Nothing is sent anywhere. <span id="log-count"></span></p>
-    <button id="download" class="main">Save my conversations for the Wilo team</button>
-    <p class="hint">Saves a file to your Downloads folder. Send it to us at the end of the study.</p>
+    <p class="hint">Your conversations with Wilo are saved on this computer as you go (with your note, your 👍/👎 and your comments). Nothing leaves your computer until you click the button below. <span id="log-count"></span></p>
+    <label for="comment">Comments for the team</label>
+    <textarea id="comment" rows="3" maxlength="5000" placeholder="Anything you'd like to tell us: bugs, what you liked or didn't… (optional)"></textarea>
+    <button id="add-comment" class="wide">Add comment</button>
+    <button id="send" class="main">Send my conversations to the Wilo team</button>
+    <p class="hint">Sends your saved log to the Wilo team via SWITCHdrive, including observed video titles, URLs, and playback history when available. You can review the log with <b>Save a copy on this computer</b>.<span id="sent"></span></p>
+    <button id="save-copy" class="wide">Save a copy on this computer</button>
     <div class="row">
       <button id="time-up">Time's up now</button>
       <button id="clear">Delete my conversations</button>
