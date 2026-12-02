@@ -29,6 +29,8 @@ function clause(text) {
 
 const EXTENSION_RULES = `Use previously stated plans from memory when they are relevant to the current decision. Prefer a newer statement from the user. Treat a one-off plan as historical once its stated time has passed, and never assume that it repeats. “Nothing planned” in the current situation means no new event was entered for this session.
 
+Explain each decision in the message the user sees. Give the specific reason for accepting, granting, counter-offering, declining, or asking for clarification, in one or two short sentences. When the viewing is off-plan, explain how it differs from the declared intent using the available evidence. When an extension cannot cover the remaining video, state how much time finishing would take and how much time you can offer.
+
 For time-extension replies, include video_alignment alongside relation. Compare the observed current video and other recent openings in this session with the original declared intent. Choose aligned when the available evidence supports the original intent, mixed when observations show both relevant and clearly unrelated viewing, derailed when the current video clearly takes the user off task or the recent openings show a clear shift away from the plan, and unclear when the intent or metadata gives too little evidence. A clear current detour can count as derailed even if earlier videos were relevant. An on-task current video after earlier unrelated viewing is mixed. A broad leisure plan can include varied videos. Treat titles and channels as clues about the topic and avoid guessing what the user did or saw.
 
 When the user gives no concrete reason and the context supplies none, set relation to vague and decline with 0 minutes. Ask one short clarifying question the first time. If they repeat the request without new information, decline again without repeating the question. A video that clearly fits the plan can clarify a request like “let me finish this.”
@@ -105,29 +107,35 @@ function usedDetourExtension(session) {
 
 // Apply extension limits and keep the displayed reply consistent with them.
 export function capReply(reply, session, { fallback = false, video = null } = {}) {
-  if (reply.decision === "decline") return { reply, capped: false };
   const detour = reply.video_alignment === "derailed";
+  const offPlan = session.intent ? `This viewing looks off-plan for “${session.intent}”.` : "This viewing looks off-plan.";
+  const limit = detour ? session.agreedMin : maxExtension(session);
+  const remainingMin = Number.isFinite(video?.remainingSeconds)
+    ? Math.ceil(video.remainingSeconds / video.playbackRate / 60) : null;
+  const minutesText = (minutes) => `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  const decline = (message) => ({
+    reply: { ...reply, decision: "decline", minutes: 0, message },
+    capped: reply.decision !== "decline",
+    modelMinutes: reply.minutes,
+  });
+  if (detour && usedDetourExtension(session)) {
+    return decline(`${offPlan} You already used your detour extension this session.`);
+  }
+  if (Number.isFinite(remainingMin) && remainingMin > limit) {
+    return decline(`Finishing would take at least ${minutesText(remainingMin)} at this speed, and I can offer at most ${minutesText(limit)}.`);
+  }
+  if (reply.decision === "decline") {
+    return detour ? decline(`${offPlan} ${reply.message}`) : { reply, capped: false };
+  }
   if (!fallback && reply.relation === "vague") {
     const alreadyAsked = (session.turns || []).slice(session.conversationFrom || 0)
       .some((turn) => turn.reply?.relation === "vague" && turn.reply.decision === "decline");
-    const message = alreadyAsked ? "I still need a concrete reason to give you more time."
-      : detour ? "What made you switch to this video?" : "What specifically do you want to finish?";
-    return { reply: { ...reply, decision: "decline", minutes: 0, message }, capped: true, modelMinutes: reply.minutes };
+    const reason = alreadyAsked ? "I still need a concrete reason to give you more time."
+      : detour ? "What made you switch to this video?" : "What specifically do you want to finish? I need a clear reason to give you more time.";
+    return decline(detour ? `${offPlan} ${reason}` : reason);
   }
-  if (detour && usedDetourExtension(session)) {
-    return {
-      reply: { ...reply, decision: "decline", minutes: 0, message: "You already used your detour extension. Let's get back to your original plan." },
-      capped: true,
-      modelMinutes: reply.minutes,
-    };
-  }
-  const limit = detour ? session.agreedMin : maxExtension(session);
-  if (Number.isFinite(video?.remainingSeconds) && video.remainingSeconds > Math.min(reply.minutes, limit) * 60 * video.playbackRate) {
-    return {
-      reply: { ...reply, decision: "decline", minutes: 0, message: "There isn't enough extra time to finish this video. Let's stop here." },
-      capped: true,
-      modelMinutes: reply.minutes,
-    };
+  if (Number.isFinite(remainingMin) && remainingMin > reply.minutes) {
+    return decline(`Finishing would take at least ${minutesText(remainingMin)} at this speed, which is more than the ${minutesText(reply.minutes)} I could offer for this request.`);
   }
   if (reply.minutes <= limit) return { reply, capped: false };
   const said = new RegExp(`\\b${reply.minutes}(\\s*(more\\s+)?(min|mins|minutes)\\b)`, "gi");

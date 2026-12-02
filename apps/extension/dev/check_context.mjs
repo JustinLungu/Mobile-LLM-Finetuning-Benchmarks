@@ -117,6 +117,7 @@ assert.match(replay.content, /10 minutes/);
 const tooLong = await send('ask', { text: 'Can I finish at normal speed?' });
 assert.equal(tooLong.reply.decision, 'decline');
 assert.equal(tooLong.reply.minutes, 0);
+assert.match(tooLong.reply.message, /at least 16 minutes.*at most 10 minutes/);
 await send('ask', { text: 'Can you read its title?', video: null });
 assert.doesNotMatch(generated.messages[0].content, /\nCurrent video \(/);
 assert.match(generated.messages.at(-1).content, /Current video metadata unavailable/);
@@ -148,6 +149,11 @@ const usedDetour = { ...flexibleSession, extensions: 1, turns: [{ reply: detourO
 assert.equal(wilo.capReply(detourOffer, usedDetour).reply.minutes, 0);
 assert.equal(wilo.capReply(detourOffer, flexibleSession, { video: { remainingSeconds: 600, playbackRate: 2 } }).reply.minutes, 5);
 assert.equal(wilo.capReply(detourOffer, flexibleSession, { video: { remainingSeconds: 601, playbackRate: 2 } }).reply.decision, 'decline');
+const bareDecline = { ...detourOffer, decision: 'decline', minutes: 0, message: 'What made you switch?' };
+assert.match(wilo.capReply(bareDecline, { ...flexibleSession, intent: 'watch a video on Prussia' }).reply.message,
+  /off-plan for “watch a video on Prussia”.*What made you switch/);
+assert.match(wilo.capReply(bareDecline, flexibleSession, { video: { remainingSeconds: 660, playbackRate: 1 } }).reply.message,
+  /at least 11 minutes.*at most 10 minutes/);
 assert.match(wilo.systemPrompt(), /keep that assessment unless fresh evidence changes it/);
 console.log('PASS: video openings, navigation, tabs, metadata, prompt grounding, applied history, older user details, and context budget');
 
