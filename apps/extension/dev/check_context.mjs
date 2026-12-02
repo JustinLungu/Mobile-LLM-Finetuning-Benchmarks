@@ -145,6 +145,9 @@ assert.match(wilo.capReply(detourOffer, flexibleSession).reply.message, /5 minut
 assert.equal(wilo.capReply(detourOffer, { ...flexibleSession, agreedMin: 1 }).reply.minutes, 1);
 assert.equal(wilo.capReply({ ...detourOffer, minutes: 45 }, { ...flexibleSession, agreedMin: 40 }).reply.minutes, 40);
 assert.equal(wilo.capReply({ ...detourOffer, relation: 'vague' }, flexibleSession).reply.decision, 'decline');
+assert.equal(wilo.capReply({ ...detourOffer, relation: 'vague', video_alignment: 'unclear' }, flexibleSession).reply.message, 'What’s left to do?');
+assert.match(wilo.systemPrompt(), /Wait for their answer before suggesting a breather/);
+assert.match(wilo.systemPrompt(), /Accept a short break that fits their schedule and drop the earlier suggestion/);
 const usedDetour = { ...flexibleSession, extensions: 1, turns: [{ reply: detourOffer, acceptedMinutes: 2 }] };
 assert.equal(wilo.capReply(detourOffer, usedDetour).reply.minutes, 0);
 assert.equal(wilo.capReply(detourOffer, flexibleSession, { video: { remainingSeconds: 600, playbackRate: 2 } }).reply.minutes, 5);
