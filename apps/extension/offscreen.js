@@ -118,20 +118,31 @@ function status(fields) {
   chrome.runtime.sendMessage({ from: "offscreen", type: "model-status", ...fields }).catch(() => {});
 }
 
-// Whether to try the GPU, and why not. Chrome can expose WebGPU
-// (navigator.gpu) and still refuse to hand out a GPU, e.g. after a graphics
-// driver hiccup until Chrome restarts; wllama then fails without returning,
-// so we check ourselves first. Chrome on Linux almost never offers WebGPU to
-// extensions, and asking anyway makes Chrome log "No available adapters" in
-// the extension's error list, so there we go straight to the CPU.
-async function gpuCheck() {
-  const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
-  if (/linux/i.test(platform)) return { gpu: false, note: "Chrome on Linux doesn't offer the GPU to extensions" };
+// Chrome's major version, e.g. "144". A GPU that failed is tried again after
+// a Chrome update, since an update is often what fixes it.
+function chromeVersion() {
+  const brand = navigator.userAgentData && navigator.userAgentData.brands.find((b) => /chrom/i.test(b.brand));
+  return brand ? brand.version : (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || "";
+}
+
+// Whether to try the GPU, and why not, the same on every system: Mac,
+// Windows and Linux (Chrome offers WebGPU on more and more Linux computers).
+// Chrome can expose WebGPU (navigator.gpu) and still refuse to hand out a
+// GPU, e.g. after a graphics driver hiccup until Chrome restarts; wllama
+// then fails without returning, so we check ourselves first. Where Chrome
+// has no GPU to offer, asking makes it log "No available adapters" in the
+// extension's error list: harmless. `failedOn`: the Chrome version on which
+// loading on the GPU failed before, so we don't wait for it again.
+async function gpuCheck(failedOn) {
+  if (failedOn && failedOn === chromeVersion()) {
+    return { gpu: false, note: "the GPU failed on this computer before; Wilo tries it again after a Chrome update" };
+  }
   if (!navigator.gpu) return { gpu: false, note: "this Chrome doesn't support WebGPU" };
   try {
-    if (await navigator.gpu.requestAdapter()) return { gpu: true, note: "" };
+    const adapter = await Promise.race([navigator.gpu.requestAdapter(), new Promise((r) => setTimeout(() => r(null), 5000))]);
+    if (adapter) return { gpu: true, note: "" };
   } catch {}
-  return { gpu: false, note: "no GPU available right now; restarting Chrome may help" };
+  return { gpu: false, note: "Chrome offers no GPU on this computer right now" };
 }
 
 const withTimeout = (promise, ms, what) =>
@@ -166,7 +177,7 @@ async function startEngine(file, system, useGpu) {
 
 const timing = {};
 
-async function load({ model, system, max_tokens, noSchema: skipSchema }) {
+async function load({ model, system, max_tokens, noSchema: skipSchema, gpuFailedOn }) {
   maxTokens = max_tokens || maxTokens;
   noSchema = !!skipSchema;
   if (current && current.url === model.url) return;
@@ -177,14 +188,16 @@ async function load({ model, system, max_tokens, noSchema: skipSchema }) {
       const file = await downloadModel(model, (loaded, total, note) =>
         status({ state: "downloading", key: model.key, loaded, total, note }),
       );
-      let { gpu, note: gpuNote } = await gpuCheck();
+      let { gpu, note: gpuNote } = await gpuCheck(gpuFailedOn);
+      let failedNow = false;
       if (gpu) {
         status({ state: "warming", key: model.key, note: "trying the GPU (switches to the CPU if that fails, within 90 s)" });
         try {
           await withTimeout(startEngine(file, system, true), 90000, "loading on the GPU");
         } catch (e) {
           gpu = false;
-          gpuNote = `the GPU failed (${(e && e.message) || e}); restarting Chrome may help`;
+          failedNow = true;
+          gpuNote = `the GPU failed (${(e && e.message) || e}); Wilo tries it again after a Chrome update`;
         }
       }
       if (!gpu) {
@@ -200,6 +213,9 @@ async function load({ model, system, max_tokens, noSchema: skipSchema }) {
         multithread: wllama.isMultithread(),
         gpu,
         gpuNote,
+        // For the background script to remember: skip the GPU next time on
+        // this Chrome version, or forget an old failure once it works.
+        ...(failedNow ? { gpuFailedOn: chromeVersion() } : gpu ? { gpuWorks: true } : {}),
       });
     } catch (e) {
       current = null;

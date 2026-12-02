@@ -105,4 +105,4 @@ You can read the note in the popup under **Advanced**.
 | Gemma 4 E2B | 3.11 GB | declined, declined ✓ | 17–29 s |
 | Qwen 3.5 4B | 2.74 GB | offered 3, then 2, then 1 min; clearest messages, but never said no | 24–54 s |
 
-Chrome uses the GPU (WebGPU) when it can, which is much faster.
+Wilo uses the GPU (WebGPU) when Chrome offers one, which is much faster, the same way on Mac, Windows and Linux (Chrome offers WebGPU on more and more Linux computers: Intel Gen12+ graphics, and recent NVIDIA drivers on Wayland). It tries the GPU for up to 90 s and switches to the CPU if that fails. A failure is remembered, so the next starts go straight to the CPU, until Chrome is updated. The popup shows where Wilo runs and why. To try the GPU again before an update, run `chrome.storage.local.remove("gpuFailedOn").then(() => wilo.restartModel())` in the service worker console. Where Chrome has no GPU to offer, `chrome://extensions` may list a harmless "No available adapters" warning.
