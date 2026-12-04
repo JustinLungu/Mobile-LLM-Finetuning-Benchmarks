@@ -4,7 +4,9 @@
 // Nothing here decides anything; policy.js does. Pure: the model call
 // (`generate`) and the prompts (CONFIG.prompts.*) come in as arguments.
 
-import { CATEGORIES, RELATIONS, VIDEO_MATCHES, contentWords } from "./policy.js";
+import {
+  CATEGORIES, RELATIONS, VIDEO_MATCHES, INVALID_CATEGORIES, contentWords, words, sameWord, remainingStrength, namedRemaining,
+} from "./policy.js";
 
 // Property order = generation order: the objective is written first, so the
 // category is chosen with the paraphrase already in context.
@@ -146,10 +148,27 @@ export function intentMessages(input, prompt) {
 // Does the text state an amount of time? Digits, number words, "half an hour".
 const STATES_TIME_RE = /\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|half|quarter|couple|an hour|hours?)\b/i;
 
-const stem = (w) => w.slice(0, 4);
+// Does `text` use at least one content word of the user's message (`said`)?
 export function groundedIn(text, said) {
-  const saidStems = new Set(contentWords(String(said ?? "")).map(stem));
-  return contentWords(text).some((w) => saidStems.has(stem(w)));
+  const saidAll = words(String(said ?? ""));
+  return contentWords(text).some((w) => saidAll.some((s) => sameWord(s, w)));
+}
+
+// (rev T10) Final remaining_work for a continuation (relation "same"):
+// - the extractor's text if it passes namedRemaining() (grounded in the
+//   message, names something beyond the original reason);
+// - else, fallback for R1 (the 3B model sometimes gives null for "I still need
+//   to answer Lena about where we meet tomorrow"): the user's message itself
+//   when it has at least 2 content words not in the original reason. Two, not
+//   one, because nothing vetted the message: one stray word ("I'm so tired")
+//   must not count.
+// - else null (policy R4c then asks "what exactly is left?").
+export const FALLBACK_STRENGTH = 2;
+export function resolveRemaining(labels, said, originalReason) {
+  if (labels.relation_to_original !== "same" || INVALID_CATEGORIES.includes(labels.reason_category)) return labels.remaining_work;
+  if (labels.remaining_work !== null && namedRemaining(labels.remaining_work, said, originalReason)) return labels.remaining_work;
+  if (remainingStrength(String(said ?? ""), said, originalReason) >= FALLBACK_STRENGTH) return cut(said, 100);
+  return null;
 }
 
 // -> { labels, raw, ms, timings, model, messages }. Throws on a model failure
@@ -172,12 +191,12 @@ export async function extractIntent(generate, input, prompt) {
   // its estimate or the planned minutes there. No number in the text: null.
   const said = input.mode === "start" && !(typeof input.userText === "string" && input.userText.trim()) ? input.originalReason : input.userText;
   if (labels.time_asked_min !== null && !STATES_TIME_RE.test(String(said ?? ""))) labels.time_asked_min = null;
-  // (rev T6) remaining_work must also come from the user's words: the 3B model
-  // fills it from the original reason ("I'm not finished yet" -> "fix the bug")
-  // or copies a prompt example ("10 more min please" -> "the last slide").
-  // Keep it only if one of its content words (compared on the first 4 letters,
-  // so "slides"/"slide" and "answering"/"answer" match) is in the message.
-  if (labels.remaining_work !== null && !groundedIn(labels.remaining_work, said)) labels.remaining_work = null;
+  // (rev T6/T10) remaining_work must come from the user's words and name more
+  // than the original task: the 3B model fills it from the original reason
+  // ("I'm not finished yet" -> "fix the bug"), copies a prompt example ("10 more
+  // min please" -> "the last slide"), restates the task ("finish studying"), or
+  // misses a named piece (-> fallback on the message). See resolveRemaining().
+  if (input.mode !== "start") labels.remaining_work = resolveRemaining(labels, said, input.originalReason);
   return { labels, raw: r.raw, ms: r.ms, timings: r.timings ?? null, model: r.model ?? null, messages };
 }
 

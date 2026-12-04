@@ -15,6 +15,18 @@ function clause(text) {
   const t = String(text || "").trim().replace(/[.\s]+$/, "");
   return t.slice(0, 1).toLowerCase() + t.slice(1);
 }
+// The user's words as Wilo says them back: "finish my slides" -> "finish your slides".
+const SECOND_PERSON = [
+  [/\bI'm\b/g, "you're"], [/\bI am\b/g, "you are"], [/\bI've\b/g, "you've"], [/\bI'll\b/g, "you'll"], [/\bI'd\b/g, "you'd"],
+  [/\bI\b/g, "you"], [/\bmyself\b/gi, "yourself"], [/\bmine\b/gi, "yours"], [/\bmy\b/gi, "your"], [/\bme\b/gi, "you"],
+  [/\bwe're\b/gi, "you're"], [/\bwe\b/gi, "you"], [/\bour\b/gi, "your"], [/\bus\b/g, "you"],
+];
+export function secondPerson(text) {
+  let t = String(text ?? "");
+  for (const [re, to] of SECOND_PERSON) t = t.replace(re, to);
+  return t;
+}
+const task = (text) => secondPerson(clause(text));
 const capitalize = (t) => t.slice(0, 1).toUpperCase() + t.slice(1);
 const cut = (text, n) => {
   const t = String(text ?? "").replace(/\s+/g, " ").trim();
@@ -44,10 +56,34 @@ export function readClock(nowText) {
   return { day, time: `${m[1].padStart(2, "0")}:${m[2]}`, part: partOfDay(Number(m[1])) };
 }
 
+// Minutes before bedtime that count as "close to bedtime".
+export const NEAR_BEDTIME_MIN = 120;
+
+// Is it late, or bedtime close? From the policy's facts: late_night flag,
+// bedtime_min, a bedtime limit that fired; with no bedtime known, the clock (22-5 h).
+export function dayContext(ctx) {
+  const clock = readClock(ctx?.now_text);
+  const late = !!ctx?.flags?.late_night;
+  const bed = isNum(ctx?.bedtime_min) ? ctx.bedtime_min : null;
+  const bedFired = ctx?.fired_check === "cap_bedtime" || ["bedtime", "late_night"].includes(ctx?.flags?.video_limit);
+  const nearBed = late || bedFired || (bed !== null ? bed <= NEAR_BEDTIME_MIN : clock?.part === "night");
+  return { clock, late, bed, nearBed };
+}
+
+const hoursText = (min) => {
+  const h = Math.round(min / 60);
+  return h <= 1 ? "about an hour" : `about ${h} hours`;
+};
+
 function clockLine(ctx) {
-  const c = readClock(ctx.now_text);
+  const { clock: c, late, bed, nearBed } = dayContext(ctx);
   if (!c) return `Current time: ${ctx.now_text || "unknown"}.`;
-  return `Now: ${c.day ? `${c.day} ` : ""}${c.part} (${c.time}). Name no other weekday or part of day.`;
+  const now = `Now: ${c.day ? `${c.day} ` : ""}${c.part} (${c.time}). Name no other weekday or part of day, and don't state the clock time.`;
+  if (late) return `${now} It's late, close to or past bedtime: rest and sleep are fair arguments.`;
+  if (nearBed) return `${now} Bedtime is close${bed !== null ? ` (in ${minutesText(bed)})` : ""}.`;
+  const away = bed !== null ? `Bedtime is ${hoursText(bed)} away` : "Bedtime is far off";
+  const daytime = c.part === "morning" || c.part === "midday" || c.part === "afternoon";
+  return `${now} ${away}${daytime ? ", it's daytime" : ""}: don't mention bed, sleep, the night or that it's late.`;
 }
 
 // --- Context ----------------------------------------------------------------------
@@ -113,8 +149,8 @@ export function fillText(text, ctx) {
     next_min: ctx.next_event_min,
     bedtime_min: ctx.bedtime_min,
     free_time: freeTime(ctx),
-    original_reason: clause(ctx.original_reason) || "your plan",
-    objective: clause(ctx.objective) || clause(ctx.original_reason) || "this",
+    original_reason: task(ctx.original_reason) || "your plan",
+    objective: task(ctx.objective) || task(ctx.original_reason) || "this",
     used: ctx.used_min,
     agreed: ctx.agreed_min,
     extensions: ctx.extensions,
@@ -166,8 +202,8 @@ export function writerMessages(ctx, prompt, problem = null) {
   if (hints.length) lines.push(`Tone: ${hints.join(" ")}`);
   lines.push(
     `App: ${ctx.app || "unknown"}. ${clockLine(ctx)}`,
-    `Original reason: ${clause(ctx.original_reason) || "(not given)"}.`,
-    `What they want now: ${clause(ctx.objective) || "(not given)"}.`,
+    `Original reason: ${task(ctx.original_reason) || "(not given)"}.`,
+    `What they want now: ${task(ctx.objective) || (ctx.mode === "extension" && ctx.original_reason ? `more time for ${task(ctx.original_reason)}` : "(not given)")}.`,
     `Next event: ${clause(ctx.next_event) || "nothing planned"}.`,
   );
   if (ctx.mode === "extension") {
@@ -181,7 +217,10 @@ export function writerMessages(ctx, prompt, problem = null) {
   if (problem) {
     const fix = [ctx.decision === "reject" ? "do not offer any time" : `say exactly ${ctx.minutes} minutes`];
     if (/copied_example/.test(problem)) fix.push("mention no task, place or event that isn't in the situation");
-    if (/wrong_time/.test(problem)) fix.push("name no other day or time of day than now");
+    if (/wrong_time/.test(problem)) fix.push(dayContext(ctx).nearBed ? "name no other day or time of day than now" : "name no other day or time of day than now, and don't mention bed, sleep, the night or that it's late");
+    if (/echo/.test(problem)) fix.push("don't repeat the user's message or the clock time; say what they want in your own words");
+    if (/invented_app/.test(problem)) fix.push(`name no app or site other than ${ctx.app || "this one"}, and call the task by its own words`);
+    if (/missing_minutes/.test(problem) && ctx.decision === "pass") fix.push(`include "${minutesText(ctx.minutes)}"`);
     lines.push(`Your previous draft was rejected (${problem}). Write it again: ${fix.join("; ")}.`);
   }
   lines.push("Write Wilo's message now: 1 or 2 short sentences, plain text.");
@@ -207,7 +246,8 @@ export function cleanMessage(raw) {
     .replace(/^\s*#+\s*/gm, "")
     .replace(/\s+/g, " ")
     .trim();
-  t = t.replace(/^(wilo|assistant|message)\s*:\s*/i, "");
+  t = t.replace(/^(wilo|assistant|message)\s*:\s*/i, "")
+    .replace(/^(here'?s|here is) (the|my|wilo'?s|your) (message|reply|answer|draft)\s*:\s*/i, "");
   for (let i = 0; i < 2; i++) {
     const m = t.match(/^(["“”'‘’])([\s\S]*)(["“”'‘’])$/);
     if (m) t = m[2].trim();
@@ -309,6 +349,14 @@ export function copiedPhrases(text, ctx, guard = []) {
 }
 
 const PARTS_RE = "morning|afternoon|evening|night";
+const BED_RE = new RegExp([
+  "bed\\s?time", "before bed", "(?:off|go|going|head|get) to bed", "in bed", "sleep tight", "good night", "goodnight",
+  "(?:get|getting|catch|catching) some (?:rest|sleep|shut-?eye)", "(?:a )?(?:good )?night'?s (?:rest|sleep)", "lights (?:off|out)",
+  "it'?s (?:getting )?(?:late|late at night)", "(?:so|this) late", "late night", "(?:long|whole|big) night", "night ahead",
+  "wind down for the night", "settled in for the night", "for the night", "(?:you'?ll|you will) be (?:well )?rested",
+].map((p) => `\\b${p}\\b`).join("|"), "gi");
+const EVENING_RE = /\b(?:start (?:to|of) the evening|evening ahead|(?:enjoy|have) (?:your|the|a (?:good|nice|great|lovely)) (?:evening|night))\b/gi;
+const DAY_AHEAD_RE = /\b(?:(?:whole|long|rest of the|busy) day ahead|good morning|(?:have|enjoy) (?:a|the|your) (?:good |nice |great |lovely )?day|start (?:to|of) (?:the|your) day)\b/gi;
 // Named days and parts of day that don't match now (ctx.now_text): another
 // weekday not in the situation, "<today> night" at noon, "good morning" at night.
 export function wrongTimes(text, ctx) {
@@ -333,8 +381,66 @@ export function wrongTimes(text, ctx) {
     const wrong = m[1].toLowerCase() === "good" ? !fits(part) : order.indexOf(part) < order.indexOf(clock.part) && !fits(part);
     if (wrong) out.push(m[0]);
   }
+  // rev T9: bed, sleep, night and "it's late" only when it is late or bedtime is close;
+  // "the evening ahead" not early in the day; "the day ahead" not in the evening.
+  const day = dayContext(ctx);
+  const hour = Number(clock.time.slice(0, 2));
+  const phrases = [];
+  if (!day.nearBed) phrases.push(BED_RE);
+  if (!day.late && hour >= 5 && hour < 16) phrases.push(EVENING_RE);
+  if (clock.part === "evening" || clock.part === "night") phrases.push(DAY_AHEAD_RE);
+  for (const re of phrases) {
+    for (const m of text.matchAll(re)) if (!known.includes(m[0].toLowerCase()) && !out.includes(m[0])) out.push(m[0]);
+  }
   return out;
 }
+
+// rev T9: the draft repeats the user's message (a run of 5+ of their words, 3 of
+// them not the task's own wording, a stretched word like "pleeease") or states the clock time.
+const words = (t) => String(t ?? "").toLowerCase().match(/[a-z0-9']+/g) || [];
+export function echoes(text, ctx) {
+  if (!ctx) return [];
+  const out = [];
+  const msg = words(text);
+  const said = words(ctx.user_text);
+  const taskText = ` ${[ctx.objective, ctx.original_reason, ctx.next_event, secondPerson(ctx.objective), secondPerson(ctx.original_reason)].flatMap(words).join(" ")} `;
+  const msgText = ` ${msg.join(" ")} `;
+  const taskWords = new Set(taskText.trim().split(" "));
+  const RUN = 5;
+  for (let i = 0; i + RUN <= said.length; i++) {
+    const run = said.slice(i, i + RUN);
+    const own = run.filter((w) => !taskWords.has(w)).length; // words that aren't the task's
+    if (own >= 3 && msgText.includes(` ${run.join(" ")} `)) { out.push(run.join(" ")); break; }
+  }
+  for (const w of msg) if (/([a-z])\1\1/.test(w) && said.includes(w) && !out.includes(w)) out.push(w);
+  const clock = readClock(ctx.now_text);
+  if (clock) {
+    const known = [ctx.next_event, ctx.original_reason, ctx.objective, ctx.memory_note, ...(ctx.free_windows || [])].join(" ");
+    const time = new RegExp(`\\b${clock.time.replace(/^0/, "0?")}\\b`);
+    const m = text.match(time);
+    if (m && !time.test(known)) out.push(m[0]);
+  }
+  return out;
+}
+
+// rev T9: apps and sites the situation doesn't have ("your YouTube task" on Instagram),
+// and "<app> task" for a task that has its own words.
+export const APP_NAMES = ["Instagram", "YouTube", "TikTok", "Facebook", "Twitter", "Reddit", "Netflix", "Snapchat", "LinkedIn", "WhatsApp", "Twitch", "Pinterest", "Telegram", "Discord"];
+export function inventedApps(text, ctx) {
+  if (!ctx) return [];
+  const known = situationText(ctx);
+  const out = [];
+  for (const a of APP_NAMES) {
+    const m = text.match(new RegExp(`\\b${a}\\b`, "i"));
+    if (m && !known.includes(a.toLowerCase())) out.push(m[0]);
+  }
+  const names = APP_NAMES.join("|");
+  for (const m of text.matchAll(new RegExp(`\\b(?:${names})\\s+(?:task|booking|work|job|assignment|errand|to-?do)s?\\b`, "gi"))) out.push(m[0]);
+  return out;
+}
+
+// A "no" that reads like a yes: "let's finish the tutorial", "dive into it right now".
+const GO_AHEAD_RE = /\b(?:(?:let'?s|go ahead and|feel free to) (?:finish|watch|dive into|keep (?:watching|going|scrolling)|continue)|(?:watch|start) it (?:right )?now)\b(?![^.!?]*\b(?:later|afterwards|after|tomorrow|free time|another time|next time)\b)/i;
 
 // Literal placeholders left in a draft ("{minutes}", "[task]", "N minutes").
 const PLACEHOLDER_RE = /\{\w+\}|\[[a-z _]+\]|\bN\s+(?:more\s+)?min/;
@@ -351,10 +457,13 @@ export function checkMessage(message, { decision, minutes, allowed, ctx = null, 
   if (PLACEHOLDER_RE.test(text)) problems.push("placeholder");
   if (copiedPhrases(text, ctx, guard).length) problems.push("copied_example");
   if (wrongTimes(text, ctx).length) problems.push("wrong_time");
+  if (echoes(text, ctx).length) problems.push("echo");
+  if (inventedApps(text, ctx).length) problems.push("invented_app");
   if (decision === "reject") {
-    if (GRANT_RE.test(text) || mentions.some((m) => offered(text, m.index))) problems.push("contradiction");
+    if (GRANT_RE.test(text) || GO_AHEAD_RE.test(text) || mentions.some((m) => offered(text, m.index))) problems.push("contradiction");
   } else {
-    if (decision === "counter_offer" && !mentions.some((m) => m.n === minutes)) problems.push("missing_minutes");
+    // rev T9: a yes states its minutes too (plan accepts without a number read as vague).
+    if (!mentions.some((m) => m.n === minutes)) problems.push("missing_minutes");
     if (REFUSAL_RE.test(text) || mentions.some((m) => m.n != null && m.n !== minutes && offered(text, m.index))) problems.push("contradiction");
   }
   return { ok: problems.length === 0, problems };

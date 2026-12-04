@@ -5,8 +5,9 @@ import { readFile } from "node:fs/promises";
 import {
   CATEGORIES, VALID_CATEGORIES, INVALID_CATEGORIES, FIRED_CHECKS, REJECT_CHECKS, COUNTER_CHECKS,
   buildFacts, decide, maxExtension, parseClock, minutesUntil, toUiDecision, extensionCounters, namesWork,
+  sameWord, remainingStrength, namedRemaining,
 } from "../policy.js";
-import { groundedIn } from "../extract.js";
+import { groundedIn, resolveRemaining } from "../extract.js";
 
 const spec = JSON.parse(await readFile(new URL("../../../spec/wilo_prompt.json", import.meta.url), "utf8"));
 const cfg = spec.policy;
@@ -207,6 +208,10 @@ const table = [
   ["invalid category wins over unspecified", () => ext({ l: { reason_category: "pressure", remaining_work: null } }), "reject", 0, "invalid_category"],
   ["watch_repeat wins over unspecified", () => ext({ s: { watchExtensions: 1 }, l: { reason_category: "watch_specific", remaining_work: null } }), "reject", 0, "watch_repeat"],
   ["video_mismatch wins over unspecified", () => ext({ l: { remaining_work: null, video_match: "mismatch" }, v: video(5) }), "reject", 0, "video_mismatch"],
+  // (rev T10) a leisure-type label on a continuation of a task is judged by the original's category
+  ["T10: task continuation labelled leisure, nothing named → reject", () => ext({ l: { reason_category: "leisure", remaining_work: null, time_asked_min: 10 } }), "reject", 0, "continuation_unspecified"],
+  ["T10: task continuation labelled check_feed, named → pass at 60% of the original cap", () => ext({ l: { reason_category: "check_feed", remaining_work: "the last chapter", time_asked_min: 40 } }), "counter_offer", 27, "cap_continuation"],
+  ["T10 R2: obstacle named on a quick task → 60% cap still applies", () => ext({ s: { originalCategory: "quick_task" }, l: { reason_category: "quick_task", remaining_work: "the booking site is so slow", time_asked_min: 30 } }), "counter_offer", 6, "cap_continuation"],
   ["start mode ignores remaining_work", () => start({ l: { reason_category: "work_task", relation_to_original: "same", remaining_work: null } }), "pass", 30, "ok"],
   // R5 long video (watch_specific only)
   ["start: watch_specific video 45 > 30 → reject", () => start({ pl: { minutes: 60 }, l: { reason_category: "watch_specific" }, v: video(45) }), "reject", 0, "video_too_long"],
@@ -280,6 +285,61 @@ check("groundedIn: remaining_work must use the user's words (real-model misses, 
   assert.equal(groundedIn("where to meet tomorrow", "Lena just asked me where to meet tomorrow, I need to answer her"), true);
   assert.equal(groundedIn("Tom's reply", "I still need to reply to Tom"), true);
   assert.equal(groundedIn("the slides", "one more slide"), true);
+});
+check("sameWord: short endings match, different words don't (rev T10)", () => {
+  for (const [a, b] of [["slide", "slides"], ["booking", "book"], ["tom", "toms"], ["fix", "fixing"], ["lena", "lenas"], ["study", "studying"]]) assert.equal(sameWord(a, b), true, `${a}/${b}`);
+  for (const [a, b] of [["tom", "tomorrow"], ["site", "sitting"], ["bug", "build"], ["to", "tom"]]) assert.equal(sameWord(a, b), false, `${a}/${b}`);
+});
+// (rev T10) THE criterion: [remaining_work, user's message, original reason, named?]
+const NAMED_TABLE = [
+  // R1/R2: a person, part, step or obstacle not in the original reason
+  ["answer Lena about where we meet tomorrow", "I still need to answer Lena about where we meet tomorrow", "Reply to messages from my study group", true],
+  ["the booking site is so slow", "30 more min, the booking site is so slow", "Book a train ticket to Zurich", true],
+  ["the build keeps crashing", "the build keeps crashing, I need 10 more minutes", "Fix the bug in my project", true],
+  ["Tom's reply", "5 more min to answer Tom too", "Reply to Anna", true],
+  ["add the charts to slide 4", "I still have to add the charts to slide 4", "Finish my presentation slides", true],
+  // quantity on the original task's noun
+  ["the last slide", "5 more minutes to finish the last slide", "Finish my presentation slides", true],
+  ["one more slide", "one more slide to go", "Finish my presentation slides", true],
+  // R3: bare restatements of the original task
+  ["finish studying organic chemistry", "10 more minutes to finish studying", "Study organic chemistry for my exam", false],
+  ["keep working on my presentation slides", "keep working on it", "Finish my presentation slides", false],
+  ["fixing the bug", "still fixing the bug, 15 more min", "Fix the bug in my project", false],
+  ["still booking the ticket", "I'm still booking the ticket", "Book a train ticket to Zurich", false],
+  ["finish replying to my messages", "I have to finish replying to my messages", "Reply to messages from my study group", false],
+  // pleading / filler / copied from elsewhere
+  ["I really need it, it's important", "I really need to finish the presentation, it's important", "Finish my presentation slides", false],
+  ["just 10 minutes", "come on, I'm so close, just 10 minutes", "Fix the bug in my project", false],
+  ["it's so slow", "it's so slow, 10 more min", "Book a train ticket to Zurich", false],
+  ["the last slide", "I need more time for my slides", "Finish my presentation slides", false], // "last" not said
+  ["one more minute", "one more minute please", "Finish my presentation slides", false],
+  ["the bug in my project", "I'm not finished yet", "Fix the bug in my project", false],
+];
+check("namedRemaining: concrete piece/obstacle vs restatement/pleading (rev T10)", () => {
+  for (const [rw, said, orig, want] of NAMED_TABLE) assert.equal(namedRemaining(rw, said, orig), want, `${rw} | ${said}`);
+});
+check("remainingStrength: novel words + qualifier (rev T10)", () => {
+  assert.equal(remainingStrength("30 more min, the booking site is so slow", "30 more min, the booking site is so slow", "Book a train ticket to Zurich"), 2);
+  assert.equal(remainingStrength("one more slide to go", "one more slide to go", "Finish my presentation slides"), 1);
+  assert.equal(remainingStrength("10 more minutes to finish studying", "10 more minutes to finish studying", "Study organic chemistry for my exam"), 0);
+});
+check("resolveRemaining: R1 fallback on the message, R3 restatement dropped (rev T10)", () => {
+  const L = (rw, over = {}) => ({ reason_category: "messages", relation_to_original: "same", remaining_work: rw, ...over });
+  // R1: the model missed the named piece; the message has >= 2 new words
+  const lena = "I still need to answer Lena about where we meet tomorrow";
+  assert.equal(resolveRemaining(L(null), lena, "Reply to messages from my study group"), lena);
+  assert.equal(resolveRemaining(L("Tom's reply"), lena, "Reply to messages from my study group"), lena); // ungrounded copy -> message
+  const booking = "30 more min, the booking site is so slow";
+  assert.equal(resolveRemaining(L(null, { reason_category: "quick_task" }), booking, "Book a train ticket to Zurich"), booking);
+  // kept as the model gave it
+  assert.equal(resolveRemaining(L("answer Tom"), "5 more min to answer Tom too", "Reply to Anna"), "answer Tom");
+  // R3 / pleading: dropped, no fallback
+  assert.equal(resolveRemaining(L("finish studying", { reason_category: "work_task" }), "10 more minutes to finish studying", "Study organic chemistry for my exam"), null);
+  assert.equal(resolveRemaining(L(null, { reason_category: "work_task" }), "I'm tired, let me finish the slides", "Finish my presentation slides"), null);
+  assert.equal(resolveRemaining(L(null, { reason_category: "work_task" }), "I really need to finish the presentation, it's important", "Finish my presentation slides"), null);
+  // only for a valid continuation
+  assert.equal(resolveRemaining(L(null, { relation_to_original: "different" }), lena, "Reply to messages"), null);
+  assert.equal(resolveRemaining(L(null, { reason_category: "pressure" }), lena, "Reply to messages"), null);
 });
 check("remaining_work_categories are valid categories", () => {
   assert.deepEqual(cfg.remaining_work_categories, ["work_task", "quick_task", "messages", "watch_specific"]);

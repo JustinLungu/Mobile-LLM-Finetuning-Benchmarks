@@ -225,7 +225,8 @@ res = await turn('ask', { text: 'And 3 more to relax?', video: null }, { intent:
 assert.equal(res.reply.fired_check, 'leisure_repeat');
 assert.equal(res.reply.decision, 'decline');
 // The writer's draft names other minutes twice: the template is used.
-res = await turn('ask', { text: 'Can I keep studying 20 more minutes?', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'the studying', time_asked_min: 20 }), write: 'Sure, take 20 minutes.' });
+// (rev T10) the remaining piece must be more than the original task restated.
+res = await turn('ask', { text: 'Can I keep studying 20 more minutes? The practice quiz is left', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'the practice quiz', time_asked_min: 20 }), write: 'Sure, take 20 minutes.' });
 assert.equal(res.reply.decision, 'counter_offer');
 assert.equal(res.reply.minutes, 3, 'the third extension is a quarter of the agreed time');
 assert.equal(res.reply.fired_check, 'cap_extension_limit');
@@ -246,6 +247,11 @@ assert.equal(res.reply.fired_check, 'continuation_unspecified');
 assert.equal(logEntry(res.id).labels.remaining_work, null);
 assert.equal(session().extensions, before.extensions);
 assert.equal(session().declines, before.declines + 2);
+// (rev T10) Restating the original task ("learn lean") is not a remaining piece.
+res = await turn('ask', { text: '10 more minutes to finish learning lean', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'finish learning lean' }), write: 'What exactly is left to do?' });
+assert.equal(res.reply.fired_check, 'continuation_unspecified');
+assert.equal(logEntry(res.id).labels.remaining_work, null);
+assert.equal(session().declines, before.declines + 3);
 // The extractor's answer can't be read: 5 minutes, as before.
 res = await turn('ask', { text: 'please', video: null }, { intent: 'not json' });
 assert.equal(res.fallback, true);

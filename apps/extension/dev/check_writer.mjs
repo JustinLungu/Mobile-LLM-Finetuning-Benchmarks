@@ -8,7 +8,7 @@ import {
 } from "../extract.js";
 import {
   TEMPLATES, templateMessage, writeMessage, writerMessages, writerContext, checkMessage, allowedNumbers,
-  cleanMessage, minuteMentions, fillText, copiedPhrases, wrongTimes, readClock,
+  cleanMessage, minuteMentions, fillText, copiedPhrases, wrongTimes, readClock, dayContext, echoes, inventedApps, secondPerson,
 } from "../writer.js";
 
 const spec = JSON.parse(await readFile(new URL("../../../spec/wilo_prompt.json", import.meta.url), "utf8"));
@@ -226,7 +226,7 @@ await check("checkMessage: 'a minute' / 'an hour' / words when they are not the 
     assert.ok(checkMessage(msg, { decision: "counter_offer", minutes: 3, allowed }).problems.includes("wrong_minutes"), msg);
   }
   assert.ok(checkMessage("Here are three minutes to wrap up.", { decision: "counter_offer", minutes: 3, allowed }).ok, "spelled-out decision");
-  assert.deepEqual(checkMessage("Sure, take a few more minutes!", { decision: "pass", minutes: 3, allowed }).problems, ["vague_minutes"]);
+  assert.deepEqual(checkMessage("Sure, take a few more minutes!", { decision: "pass", minutes: 3, allowed }).problems, ["vague_minutes", "missing_minutes"]);
   const one = ctx({ fired_check: "ok", minutes: 1, asked_min: 1 });
   assert.ok(checkMessage("Okay, one more minute, then that's it!", { decision: "pass", minutes: 1, allowed: allowedNumbers(one) }).ok);
   // Allowed numbers still work spelled out: video limit, next event, video length.
@@ -272,7 +272,8 @@ await check("wrongTimes: other weekday, '<today> night' at noon, greetings", () 
   assert.deepEqual(wrongTimes("Have a lovely Saturday!", noon), ["Saturday"]);
   assert.deepEqual(wrongTimes("See you before Monday's dentist!", noon), [], "day from the situation");
   assert.deepEqual(wrongTimes("Good night!", noon), ["Good night"]);
-  assert.deepEqual(wrongTimes("Keep it for this evening, and get a good night's sleep.", noon), [], "later today is fine");
+  assert.deepEqual(wrongTimes("Keep it for this evening.", noon), [], "later today is fine");
+  assert.deepEqual(wrongTimes("Keep it for this evening, and get a good night's sleep.", noon), ["a good night's sleep"], "rev T9: no sleep talk at noon");
   assert.deepEqual(wrongTimes("Enjoy your Friday afternoon!", noon), []);
   const late = ctx({ now_text: "Tuesday 23:10" });
   assert.deepEqual(wrongTimes("Good night, sleep tight!", late), []);
@@ -294,7 +295,8 @@ await check("writeMessage: copied detail / wrong day -> retry with a fix -> temp
 
 await check("writerMessages: real day and part of day, filled style examples", () => {
   const u = writerMessages(ctx({ fired_check: "cap_next_event", now_text: "Friday 12:05" }), P.writer)[1].content;
-  assert.ok(u.includes("Now: Friday midday (12:05). Name no other weekday or part of day."), u);
+  assert.ok(u.includes("Now: Friday midday (12:05). Name no other weekday or part of day, and don't state the clock time."), u);
+  assert.ok(u.includes("Bedtime is far off, it's daytime: don't mention bed, sleep, the night or that it's late."), u);
   assert.ok(u.includes("With gym at 18:30 coming up, here's 10 minutes"), u);
   assert.ok(writerMessages(ctx({ now_text: "" }), P.writer)[1].content.includes("Current time: unknown."));
 });
@@ -303,7 +305,8 @@ await check("checkMessage: correct pass / counter / reject accepted", () => {
   const c = ctx({ fired_check: "cap_next_event" });
   const allowed = allowedNumbers(c);
   assert.deepEqual(checkMessage("The gym is in 40 minutes, so here's 10 minutes to wrap up.", { decision: "counter_offer", minutes: 10, allowed }), { ok: true, problems: [] });
-  assert.ok(checkMessage("Sure, go for it, then that's it!", { decision: "pass", minutes: 10, allowed }).ok, "pass may omit minutes");
+  assert.deepEqual(checkMessage("Sure, go for it, then that's it!", { decision: "pass", minutes: 10, allowed }).problems, ["missing_minutes"], "rev T9: a yes states its minutes");
+  assert.ok(checkMessage("Sure, go for it: 10 minutes, then that's it!", { decision: "pass", minutes: 10, allowed }).ok);
   const r = ctx({ fired_check: "different_task" });
   assert.ok(checkMessage("That's a new plan. Start a fresh session for it, and enjoy your evening!", { decision: "reject", minutes: 0, allowed: allowedNumbers(r) }).ok);
 });
@@ -332,6 +335,91 @@ await check("cleanMessage: prefix, quotes, markdown, 3 sentences, 320 chars", ()
   assert.equal(cleanMessage('{"message":"Okay, 5 minutes."}'), "Okay, 5 minutes.");
   assert.equal(cleanMessage("One. Two! Three? Four."), "One. Two! Three?");
   assert.ok(cleanMessage(`${"word ".repeat(100)}end.`).length <= 320);
+});
+
+
+// rev T9 (R4): part of day and bedtime from the facts; bed/sleep/night talk only when it's late.
+await check("dayContext + writerMessages: part of day and how near bedtime is", () => {
+  const line = (over) => writerMessages(ctx({ fired_check: "ok", ...over }), P.writer)[1].content.split("\n").find((l) => l.startsWith("App:"));
+  assert.ok(line({ now_text: "Friday 12:10", bedtime_min: 680 }).includes("Bedtime is about 11 hours away, it's daytime: don't mention bed, sleep, the night or that it's late."));
+  assert.ok(line({ now_text: "Monday 19:30", bedtime_min: 240 }).includes("Bedtime is about 4 hours away: don't mention bed"));
+  assert.ok(line({ now_text: "Thursday 22:00", bedtime_min: 90 }).includes("Bedtime is close (in 90 minutes)."));
+  assert.ok(line({ now_text: "Saturday 23:45", flags: { late_night: true } }).includes("It's late, close to or past bedtime"));
+  assert.ok(line({ now_text: "Tuesday 23:10", bedtime_min: null }).includes("Bedtime is close."), "no bedtime known: night by the clock");
+  assert.equal(dayContext(ctx({ now_text: "Wednesday 16:00", bedtime_min: 400, fired_check: "cap_bedtime" })).nearBed, true, "bedtime limit fired");
+  assert.equal(dayContext(ctx({ now_text: "Wednesday 16:00", bedtime_min: 400, flags: { video_limit: "bedtime" } })).nearBed, true);
+});
+
+await check("wrongTimes: night, bedtime, 'it's late' at noon (T8 R4); fine when it's late", () => {
+  const noon = ctx({ now_text: "Friday 12:10", bedtime_min: 680, next_event: "", user_text: "let me finish this tutorial" });
+  assert.deepEqual(wrongTimes("You've got a long night ahead, and a good start to the evening.", noon), ["long night", "start to the evening"]);
+  assert.deepEqual(wrongTimes("You're already close to your bedtime, take a break.", noon), ["bedtime"]);
+  assert.deepEqual(wrongTimes("Go for it, 3 minutes, and get some rest before bed!", noon), ["get some rest", "before bed"]);
+  assert.deepEqual(wrongTimes("It's getting late, so not now.", noon), ["It's getting late"]);
+  assert.deepEqual(wrongTimes("Save it for this evening or tomorrow!", noon), []);
+  const evening = ctx({ now_text: "Monday 19:30", bedtime_min: 240 });
+  assert.deepEqual(wrongTimes("Enjoy your evening! Sleep tight.", evening), ["Sleep tight"], "evening fine, bedtime 4 h away");
+  assert.deepEqual(wrongTimes("You've got the whole day ahead!", evening), ["whole day ahead"]);
+  const late = ctx({ now_text: "Thursday 22:50", bedtime_min: 40, flags: { late_night: true } });
+  assert.deepEqual(wrongTimes("It's late: 10 minutes, then sleep tight and get some rest!", late), []);
+  const bedLimit = ctx({ now_text: "Wednesday 20:00", bedtime_min: 200, fired_check: "video_too_long", flags: { video_limit: "bedtime" } });
+  assert.deepEqual(wrongTimes("That won't fit before bedtime, save it for tomorrow!", bedLimit), []);
+  const said = ctx({ now_text: "Friday 15:00", bedtime_min: 500, original_reason: "Unwind before bedtime" });
+  assert.deepEqual(wrongTimes("Here's 10 minutes to unwind before bedtime.", said), [], "the situation's own words");
+  const c = ctx({ fired_check: "ok", decision: "pass", now_text: "Friday 12:10", bedtime_min: 680 });
+  assert.deepEqual(checkMessage("Here's 10 minutes, then get some rest!", { decision: "pass", minutes: 10, allowed: allowedNumbers(c), ctx: c, guard }).problems, ["wrong_time"]);
+});
+
+await check("writeMessage: bedtime talk at noon -> retry with a no-bed hint -> accepted", async () => {
+  const c = ctx({ fired_check: "watch_repeat", now_text: "Friday 12:16", bedtime_min: 674, user_text: "one more short video on useMemo" });
+  const gen = fake("You're already close to your bedtime. How about a walk?", "You already finished one video on extra time. How about a short walk?");
+  const w = await writeMessage(gen, c, P.writer);
+  assert.deepEqual(w.problems, [["wrong_time"], []]);
+  assert.equal(w.templated, false);
+  assert.ok(gen.calls[1].messages[1].content.includes("don't mention bed, sleep, the night or that it's late"));
+});
+
+// rev T9 (R5): echoes, invented apps, task words in second person, a "no" that reads like a yes.
+await check("echoes: user's words, stretched words, clock time", () => {
+  const c = ctx({ now_text: "Friday 12:14", user_text: "pleeease come on", objective: "", original_reason: "Reply to messages from my study group" });
+  assert.deepEqual(echoes("Pleeease come on, what's left on your messages?", c), ["pleeease"]);
+  assert.deepEqual(echoes("Good luck, and happy Friday at 12:14!", c), ["12:14"]);
+  const b = ctx({ user_text: "I need 30 more minutes, the booking site is so slow", objective: "book the train ticket", original_reason: "Book a train ticket" });
+  assert.deepEqual(echoes("The booking site is so slow, what's left to book?", b), ["the booking site is so"]);
+  assert.deepEqual(echoes("Slow site? What's left to book on your train ticket?", b), []);
+  const t = ctx({ user_text: "5 more minutes, I want to read about the election results", objective: "read about the election results" });
+  assert.deepEqual(echoes("Here's your 5 minutes to read about the election results!", t), [], "task wording is fine");
+  const n = ctx({ now_text: "Tuesday 08:10", next_event: "Work at 09:00" });
+  assert.deepEqual(echoes("5 minutes, then work at 09:00.", n), []);
+  assert.deepEqual(checkMessage("Pleeease come on, what's left?", { decision: "reject", minutes: 0, allowed: [], ctx: c, guard }).problems, ["echo"]);
+});
+
+await check("inventedApps: apps not in the situation, '<app> task'", () => {
+  const c = ctx({ app: "Instagram", user_text: "I need 30 more minutes", objective: "", original_reason: "Book a train ticket to Zurich" });
+  assert.deepEqual(inventedApps("What's the last piece of your Instagram task?", c), ["Instagram task"]);
+  assert.deepEqual(inventedApps("Close YouTube and go for a walk.", c), ["YouTube"]);
+  assert.deepEqual(inventedApps("Close Instagram for now and book that ticket.", c), []);
+  assert.deepEqual(checkMessage("What's left of your Instagram booking?", { decision: "reject", minutes: 0, allowed: [], ctx: c, guard }).problems, ["invented_app"]);
+});
+
+await check("writerMessages: task words in second person; empty objective falls back to the original reason", () => {
+  assert.equal(secondPerson("answer Lena about where we meet tomorrow"), "answer Lena about where you meet tomorrow");
+  assert.equal(secondPerson("finish my slides, I'm almost done"), "finish your slides, you're almost done");
+  const u = writerMessages(ctx({ fired_check: "continuation_unspecified", objective: "", original_reason: "Book my train ticket to Zurich." }), P.writer)[1].content;
+  assert.ok(u.includes("What they want now: more time for book your train ticket to Zurich."), u);
+  assert.ok(u.includes("Original reason: book your train ticket to Zurich."), u);
+  assert.ok(writerMessages(ctx({ mode: "start", objective: "", original_reason: "" }), P.writer)[1].content.includes("What they want now: (not given)."));
+});
+
+await check("checkMessage: a no that reads like a yes; meta prefix cleaned", () => {
+  const r = ctx({ fired_check: "video_too_long" });
+  const no = (m) => checkMessage(m, { decision: "reject", minutes: 0, allowed: allowedNumbers(r) }).problems;
+  assert.deepEqual(no("Let's finish that tutorial first, then that's it."), ["contradiction"]);
+  assert.deepEqual(no("Let's dive into your documentary right now! Find a cozy spot."), ["contradiction"]);
+  assert.deepEqual(no("Add it to Watch Later and watch it in your free time."), []);
+  assert.deepEqual(no("Let's watch it later, in your free time!"), []);
+  assert.deepEqual(no("What's left? Let's see what fits."), []);
+  assert.equal(cleanMessage('Here\'s the message: "What\'s the last message you still need to reply to?"'), "What's the last message you still need to reply to?");
 });
 
 // --- writeMessage (retry, template) -----------------------------------------------------------

@@ -147,30 +147,93 @@ export function buildFacts({ mode, session = null, plan = null, profile = null, 
 // Words that say "more time" or "let me finish" without naming anything. A
 // remaining_work made only of these (and numbers) names no concrete work:
 // "a few more minutes", "finish it", "pleeease come on", "the rest of my work".
-// Deliberately small: the extractor is told to give null in these cases; this
-// only catches it restating the plea instead.
+// (rev T10) Also pleading/intensifiers ("I really need it, it's important"),
+// pronouns, generic obstacles without an object ("it's so slow", "I'm stuck")
+// and generic task nouns ("my homework", "studying"): none of them says WHAT is
+// left. Qualifier words (QUALIFIER_WORDS) are filler on their own too.
 const FILLER_WORDS = new Set((
   "a an the some few couple bit little lot more extra other another time minute minutes min mins " +
   "second seconds sec secs moment while hour hours just only please pls plz come on ok okay yes " +
   "i im me my mine it its this that these those what which thing things stuff rest of to for and or " +
   "with in at up do doing done finish finishing finished complete completing continue continuing " +
-  "keep going go get still need needs want let almost nearly not yet was am is are be been " +
-  "work task job started remaining left over"
+  "keep keeps kept going go get still need needs want let almost nearly not yet was am is are be been " +
+  "work working works task tasks job started remaining left over " +
+  // (rev T10) pleading, intensifiers, pronouns, modal/aux verbs
+  "you your yours we us our he him his she her they them their there here so very too really " +
+  "actually seriously honestly literally promise swear important urgent quick quickly fast close " +
+  "basically now right then again about when how why because since have has had got gonna wanna " +
+  "can could would will should might must dont cant wont ive id ill youre thats lets sure wilo " +
+  "fair unfair mean longer long " +
+  // (rev T10) obstacles without an object, generic task nouns
+  "slow slowly stuck loading crashing crashed broken lagging laggy frozen freezing hard difficult taking takes took " +
+  "forever study studying learning homework assignment project message messages texts dms " +
+  "one two three four five six seven eight nine ten first last final next half"
 ).split(" "));
+
+// Qualifier words: filler on their own, but next to a content word they make
+// it concrete. Quantities: "one more slide", "the last chapter" (even when the
+// noun is the original task's: "slide" for "finish my slides"). Obstacles (USER
+// DECISION R2): "the booking site is so slow", "the build keeps crashing".
+export const QUALIFIER_WORDS = new Set((
+  "one two three four five six seven eight nine ten first last final next " +
+  "slow slowly stuck loading crashing crashed broken lagging laggy frozen freezing"
+).split(" "));
+
+// Lowercase letter-only words: "Tom's reply!" -> ["toms", "reply"].
+export function words(text) {
+  if (typeof text !== "string") return [];
+  return text.toLowerCase().replace(/[’']/g, "").split(/[^a-z]+/).filter(Boolean);
+}
 
 // The words of `text` that are not filler: "add the charts to slide 4" -> ["add", "charts", "slide"].
 export function contentWords(text) {
-  if (typeof text !== "string") return [];
-  const words = text.toLowerCase().replace(/[’']/g, "").split(/[^a-z]+/).filter(Boolean);
-  return words.filter((w) => !FILLER_WORDS.has(w) && !/^ple+a*s+e*$/.test(w));
+  return words(text).filter((w) => !FILLER_WORDS.has(w) && !/^ple+a*s+e*$/.test(w));
 }
 
 // Does `text` name a concrete piece of work ("the last slide", "Tom's reply")?
+// Filler-only check; the full criterion (rev T10) is namedRemaining() below.
 export function namesWork(text) {
   return contentWords(text).length > 0;
 }
 
-// --- Decision --------------------------------------------------------------------
+// (rev T10) Same word up to a short ending: "slide"/"slides", "booking"/"book",
+// "tom"/"toms", "fix"/"fixing"; not "tom"/"tomorrow". Same first 4 letters, or
+// the shorter word (3+ letters) starts the longer one, at most 3 letters shorter.
+export function sameWord(a, b) {
+  if (a === b) return true;
+  if (a.length >= 4 && b.length >= 4) return a.slice(0, 4) === b.slice(0, 4);
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+  return s.length >= 3 && l.startsWith(s) && l.length - s.length <= 3;
+}
+const hasWord = (list, w) => list.some((x) => sameWord(x, w));
+
+// (rev T10) How concretely `text` names what is left of the original task:
+// the number of content words not in the original reason, +1 if it also has a
+// qualifier (quantity or obstacle word) next to some content word. Only words
+// that also occur in the user's message `said` count (grounding: the 3B model
+// copies the original reason or prompt examples).
+//   "the booking site is so slow" (orig "book a train ticket") -> site + slow = 2
+//   "one more slide" (orig "finish my slides")                 -> one = 1
+//   "finish studying" (orig "study for my exam")                -> 0
+export function remainingStrength(text, said, originalReason) {
+  const saidAll = words(String(said ?? ""));
+  const grounded = contentWords(text).filter((w) => hasWord(saidAll, w));
+  const orig = contentWords(String(originalReason ?? ""));
+  const novel = grounded.filter((w) => !hasWord(orig, w)).length;
+  const qualifier = grounded.length > 0 && words(text).some((w) => QUALIFIER_WORDS.has(w) && saidAll.includes(w));
+  return novel + (qualifier ? 1 : 0);
+}
+
+// (rev T10) THE criterion for the extractor's remaining_work: strength >= 1,
+// i.e. it names, in the user's own words, (a) a part, step, person, thing or
+// obstacle that is not in the original reason ("Lena", "the charts", "the
+// booking SITE"), or (b) a quantity/obstacle on the task ("one more slide",
+// "the last slide"). A bare restatement of the original task ("finish
+// studying" for "study for my exam", "keep working on my slides") and pure
+// pleading ("I really need it, it's important") are not named.
+export function namedRemaining(text, said, originalReason) {
+  return remainingStrength(text, said, originalReason) >= 1;
+}
 
 // Why a watch_specific video was rejected, on ties the first one wins.
 export const VIDEO_LIMITS = ["next_event", "bedtime", "late_night", "category", "continuation", "extension_limit"];
@@ -235,7 +298,11 @@ export function decide(labels, facts, cfg) {
     // leisure/news/feeds (nothing to finish; leisure_repeat bounds them), nor
     // for a video category when the video's remaining length is known (the
     // code already knows what is left).
-    if (continuation && (cfg.remaining_work_categories || []).includes(cat)
+    // (rev T10) also when the extractor gives a leisure-type category to a
+    // continuation of a task ("let me keep studying" -> leisure/same): carrying
+    // on with the original activity is judged by the original's category.
+    const rwCats = cfg.remaining_work_categories || [];
+    if (continuation && (rwCats.includes(cat) || rwCats.includes(facts.original_category))
         && !(isVideoCat && isNum(facts.video_remaining_min)) && !namesWork(labels.remaining_work)) {
       return result("reject", 0, "continuation_unspecified", known);
     }
