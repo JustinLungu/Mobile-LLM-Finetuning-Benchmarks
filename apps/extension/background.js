@@ -309,7 +309,7 @@ async function extend(site, minutes) {
       turns: s.turns.map((turn, i) => i === s.turns.length - 1 ? { ...turn, acceptedMinutes: minutes } : turn),
       extensions: s.extensions + 1,
       declines: 0,
-      ...extensionCounters(s, last?.policy?.category, CONFIG.policy),
+      ...extensionCounters(s, last?.policy?.category, CONFIG.policy, last?.policy?.flags),
     };
   });
 }
@@ -369,6 +369,7 @@ function newSession(app, intent, next, minutes, now, extra = {}) {
     declines: 0,
     leisureExtensions: 0, // relaxing/news/feed extensions granted (policy.js)
     watchExtensions: 0, // extensions to watch a specific video
+    obstacleOverrides: 0, // named-obstacle overrides used (policy.js, rev T12)
     originalCategory: null, // what the plan was for, as the extractor read it
     estimatedMin: null, // how long the plan should take
     lastSeen: now,

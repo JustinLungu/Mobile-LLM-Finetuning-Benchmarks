@@ -126,6 +126,7 @@ export function buildFacts({ mode, session = null, plan = null, profile = null, 
     extensions: ext ? s.extensions || 0 : 0,
     leisure_extensions: ext ? s.leisureExtensions ?? 0 : 0,
     watch_extensions: ext ? s.watchExtensions ?? 0 : 0,
+    obstacle_overrides: ext ? s.obstacleOverrides ?? 0 : 0, // (rev T12)
     declines: ext ? s.declines || 0 : (p.turns || []).filter((t) => t?.reply?.decision === "ask").length,
     original_reason: (ext ? s.intent : p.intent) || "",
     original_category: ext ? s.originalCategory ?? null : null,
@@ -272,7 +273,7 @@ export function decide(labels, facts, cfg) {
     asked_above_plan: !ext && isNum(labels.time_asked_min) && isNum(facts.plan_min) && labels.time_asked_min > facts.plan_min,
     continuation,
     obstacle: continuation && labels.obstacle_named === true, // (rev T11) the user named what holds the task up
-    obstacle_override: false,      // (rev T11) ... and asked a time: category/continuation cap skipped
+    obstacle_override: false,      // (rev T11/T12) ... the override was used: it grants more than the normal caps
     short_of_video: false,
     video_limit: null,             // video_too_long only: which limit the video does not fit (VIDEO_LIMIT_ORDER)
     binding: [],
@@ -357,20 +358,22 @@ export function decide(labels, facts, cfg) {
   // more min, the booking site is so slow") with a stated time gets the time
   // asked: no category cap, no 60% continuation cap. Only for task-type
   // continuations (the same categories as R4c) without a known video length.
-  // The hard limits below still apply (next event, bedtime, extension
-  // halving, late night, max_minutes): if one cuts it, it is a counter-offer.
-  const obstacleOverride = ext && flags.obstacle && cfg.obstacle_skips_category_cap === true && isNum(asked)
-    && (rwCats.includes(cat) || rwCats.includes(facts.original_category)) && !(isVideoCat && isNum(video));
-  flags.obstacle_override = obstacleOverride;
+  // (rev T12, USER DECISION R2c) it also skips the extension halving limit,
+  // but only obstacle_overrides_per_session times per session (default 1):
+  // after that the override is fully off (normal caps and halving). Still
+  // applied: next event, bedtime, late night, max_minutes; if one cuts it, it
+  // is a counter-offer. The override is used (flags.obstacle_override, and the
+  // session counter on grant) only when it gives more than the normal caps.
+  const overrideAllowed = ext && flags.obstacle && cfg.obstacle_skips_category_cap === true && isNum(asked)
+    && (rwCats.includes(cat) || rwCats.includes(facts.original_category)) && !(isVideoCat && isNum(video))
+    && (facts.obstacle_overrides ?? 0) < (cfg.obstacle_overrides_per_session ?? 1);
+  const maxMin = cfg.max_minutes ?? 240;
 
   let needed;
   let neededFrom; // "video" | "cap" | null
   if (isVideoCat && isNum(video)) {
     needed = video;
     neededFrom = "video";
-  } else if (obstacleOverride) {
-    needed = asked;
-    neededFrom = null;
   } else {
     const want = asked ?? (isNum(labels.estimated_min_needed) ? labels.estimated_min_needed : cfg.default_estimate_min ?? 10);
     needed = Math.min(want, capCat);
@@ -378,8 +381,18 @@ export function decide(labels, facts, cfg) {
   }
   const requested = asked ?? needed;
 
-  let granted = Math.floor(minOf([requested, needed, facts.time_cap_min, lateCap]));
-  granted = Math.min(granted, cfg.max_minutes ?? 240);
+  let granted = Math.min(Math.floor(minOf([requested, needed, facts.time_cap_min, lateCap])), maxMin);
+  let extensionLimit = facts.extension_limit_min;
+  if (overrideAllowed) {
+    const overrideGranted = Math.min(Math.floor(minOf([asked, facts.next_event_min, facts.bedtime_min, lateCap])), maxMin);
+    if (overrideGranted > granted) {
+      flags.obstacle_override = true;
+      granted = overrideGranted;
+      needed = asked;
+      neededFrom = null;
+      extensionLimit = null;
+    }
+  }
   const extra = { ...known, asked_min: asked, needed_min: needed };
 
   if (granted < 1) return result("reject", 0, "no_time_left", extra);
@@ -389,7 +402,7 @@ export function decide(labels, facts, cfg) {
     late_night: lateCap,
     next_event: facts.next_event_min,
     bedtime: facts.bedtime_min,
-    extension_limit: facts.extension_limit_min,
+    extension_limit: extensionLimit,
     video_length: neededFrom === "video" ? needed : null,
     [continuation ? "continuation" : "category"]: neededFrom === "cap" ? capCat : null,
   };
@@ -410,9 +423,11 @@ export function toUiDecision(mode, decision) {
 }
 
 // The session counters after an extension of `category` is granted or accepted.
-export function extensionCounters(session, category, cfg) {
+// `flags` are that turn's policy flags: (rev T12) an obstacle override used.
+export function extensionCounters(session, category, cfg, flags = null) {
   return {
     leisureExtensions: (session?.leisureExtensions ?? 0) + ((cfg.leisure_limit_categories || []).includes(category) ? 1 : 0),
     watchExtensions: (session?.watchExtensions ?? 0) + ((cfg.video_length_categories || []).includes(category) ? 1 : 0),
+    obstacleOverrides: (session?.obstacleOverrides ?? 0) + (flags?.obstacle_override === true ? 1 : 0),
   };
 }

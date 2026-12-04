@@ -39,6 +39,7 @@
       "watch_specific"
     ],
     "obstacle_skips_category_cap": true,
+    "obstacle_overrides_per_session": 1,
     "late_night": {
       "before_bedtime_min": 60,
       "after_bedtime_min": 360,

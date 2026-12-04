@@ -252,15 +252,28 @@ res = await turn('ask', { text: '10 more minutes to finish learning lean', video
 assert.equal(res.reply.fired_check, 'continuation_unspecified');
 assert.equal(logEntry(res.id).labels.remaining_work, null);
 assert.equal(session().declines, before.declines + 3);
-// (rev T11) A named obstacle + a stated time skips the category cap, but the
-// extension halving still applies (third extension: a quarter of 10 -> 3).
+// (rev T11) A named obstacle + a stated time skips the category cap, and
+// (rev T12) the first time in a session also the extension halving (third
+// extension: would be a quarter of 10 -> 3): the 15 asked are granted.
+assert.equal(session().obstacleOverrides, 0);
+const extBefore = session().extensions;
 res = await turn('ask', { text: '15 more min, the lean exercises page is so slow', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'the exercises page', time_asked_min: 15 }) });
 assert.equal(logEntry(res.id).labels.obstacle_named, true);
 assert.equal(logEntry(res.id).policy.flags.obstacle_override, true);
-assert.equal(res.reply.decision, 'counter_offer');
-assert.equal(res.reply.minutes, 3);
-assert.equal(res.reply.fired_check, 'cap_extension_limit');
+assert.equal(res.reply.decision, 'grant');
+assert.equal(res.reply.minutes, 15);
+assert.equal(res.reply.fired_check, 'ok');
 assert.match(generated.at(-1).messages[1].content, /holding their task up/, 'the writer is told about the obstacle');
+assert.equal(session().extensions, extBefore + 1);
+assert.equal(session().obstacleOverrides, 1, 'the override counts once granted');
+// (rev T12) A second obstacle in the same session: normal limits (halving).
+res = await turn('ask', { text: '15 more min, the lean exercises page is still so slow', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'the exercises page', time_asked_min: 15 }) });
+assert.equal(logEntry(res.id).policy.flags.obstacle, true);
+assert.equal(logEntry(res.id).policy.flags.obstacle_override, false);
+assert.equal(res.reply.decision, 'counter_offer');
+assert.equal(res.reply.fired_check, 'cap_extension_limit');
+assert.equal(res.reply.minutes, logEntry(res.id).facts.extension_limit_min);
+assert.equal(session().obstacleOverrides, 1);
 // The same words without an obstacle: no label.
 res = await turn('ask', { text: '15 more min for the lean exercises page', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'the exercises page', time_asked_min: 15 }) });
 assert.equal(logEntry(res.id).labels.obstacle_named, false);

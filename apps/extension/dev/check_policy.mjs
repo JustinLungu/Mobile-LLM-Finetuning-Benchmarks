@@ -116,10 +116,13 @@ check("toUiDecision", () => {
   assert.deepEqual(["pass", "counter_offer", "reject"].map((d) => toUiDecision("start", d)), ["accept", "counter_offer", "ask"]);
 });
 check("extensionCounters", () => {
-  assert.deepEqual(extensionCounters({}, "news", cfg), { leisureExtensions: 1, watchExtensions: 0 });
-  assert.deepEqual(extensionCounters({ leisureExtensions: 1, watchExtensions: 0 }, "watch_specific", cfg), { leisureExtensions: 1, watchExtensions: 1 });
-  assert.deepEqual(extensionCounters({ leisureExtensions: 0 }, "work_task", cfg), { leisureExtensions: 0, watchExtensions: 0 });
-  assert.deepEqual(extensionCounters({}, undefined, cfg), { leisureExtensions: 0, watchExtensions: 0 });
+  assert.deepEqual(extensionCounters({}, "news", cfg), { leisureExtensions: 1, watchExtensions: 0, obstacleOverrides: 0 });
+  assert.deepEqual(extensionCounters({ leisureExtensions: 1, watchExtensions: 0 }, "watch_specific", cfg), { leisureExtensions: 1, watchExtensions: 1, obstacleOverrides: 0 });
+  assert.deepEqual(extensionCounters({ leisureExtensions: 0 }, "work_task", cfg), { leisureExtensions: 0, watchExtensions: 0, obstacleOverrides: 0 });
+  assert.deepEqual(extensionCounters({}, undefined, cfg), { leisureExtensions: 0, watchExtensions: 0, obstacleOverrides: 0 });
+  // (rev T12) the obstacle override counts only when it was used
+  assert.equal(extensionCounters({}, "quick_task", cfg, { obstacle: true, obstacle_override: true }).obstacleOverrides, 1);
+  assert.equal(extensionCounters({ obstacleOverrides: 1 }, "quick_task", cfg, { obstacle: true, obstacle_override: false }).obstacleOverrides, 1);
 });
 
 // --- buildFacts ----------------------------------------------------------------------
@@ -219,8 +222,16 @@ const table = [
   ["T11: booking site slow, 30 asked → pass 30", () => ext({ s: { originalCategory: "quick_task", intent: "Book a train ticket to Zurich" }, l: { ...BOOKING } }), "pass", 30, "ok"],
   ["T11: booking, next event in 20 → counter 20", () => ext({ s: { originalCategory: "quick_task", next: "Call at 14:20" }, l: { ...BOOKING } }), "counter_offer", 20, "cap_next_event"],
   ["T11: booking, bedtime in 12 → counter 12", () => ext({ now: at(22, 48), s: { originalCategory: "quick_task" }, l: { ...BOOKING } }), "counter_offer", 12, "cap_bedtime"],
-  ["T11: booking, agreed 10 → extension limit 10", () => ext({ s: { originalCategory: "quick_task", agreedMin: 10 }, l: { ...BOOKING } }), "counter_offer", 10, "cap_extension_limit"],
-  ["T11: booking, 2nd extension → halving still applies (15)", () => ext({ s: { originalCategory: "quick_task", extensions: 1 }, l: { ...BOOKING } }), "counter_offer", 15, "cap_extension_limit"],
+  // (rev T12, USER DECISION R2c) the first override per session also skips the extension halving limit
+  ["T12: booking after a 10-min quick_task start → pass 30 (no extension limit)", () => ext({ s: { originalCategory: "quick_task", agreedMin: 10 }, l: { ...BOOKING } }), "pass", 30, "ok"],
+  ["T12: booking, agreed 10, next event in 20 → counter 20", () => ext({ s: { originalCategory: "quick_task", agreedMin: 10, next: "Call at 14:20" }, l: { ...BOOKING } }), "counter_offer", 20, "cap_next_event"],
+  ["T12: booking, 2nd extension, first override → pass 30", () => ext({ s: { originalCategory: "quick_task", agreedMin: 10, extensions: 1 }, l: { ...BOOKING } }), "pass", 30, "ok"],
+  ["T12: second obstacle in the session → normal limits (halving 5)", () => ext({ s: { originalCategory: "quick_task", agreedMin: 10, extensions: 1, obstacleOverrides: 1 }, l: { ...BOOKING } }), "counter_offer", 5, "cap_extension_limit"],
+  ["T12: second obstacle, first extension → normal 60% cap", () => ext({ s: { originalCategory: "quick_task", obstacleOverrides: 1 }, l: { ...BOOKING } }), "counter_offer", 6, "cap_continuation"],
+  ["T12: per-session 0 → normal limits", () => decide(labels({ ...BOOKING }), buildFacts({ mode: "extension", session: session({ originalCategory: "quick_task", agreedMin: 10 }), profile: profile(), now: AFTERNOON }, cfg), { ...cfg, obstacle_overrides_per_session: 0 }), "counter_offer", 6, "cap_continuation"],
+  ["T12: per-session 2, one used → still overrides", () => decide(labels({ ...BOOKING }), buildFacts({ mode: "extension", session: session({ originalCategory: "quick_task", agreedMin: 10, obstacleOverrides: 1 }), profile: profile(), now: AFTERNOON }, cfg), { ...cfg, obstacle_overrides_per_session: 2 }), "pass", 30, "ok"],
+  ["T12: override, late-night cap still applies (labelled leisure)", () => ext({ now: at(23, 30), p: profile("00:30"), s: { originalCategory: "quick_task", agreedMin: 10 }, l: { ...BOOKING, reason_category: "leisure" } }), "counter_offer", 15, "cap_late_night"],
+  ["T12: override, bedtime still applies", () => ext({ now: at(22, 48), s: { originalCategory: "quick_task", agreedMin: 10 }, l: { ...BOOKING } }), "counter_offer", 12, "cap_bedtime"],
   ["T11: obstacle without a stated time → normal 60% cap", () => ext({ s: { originalCategory: "quick_task" }, l: { ...BOOKING, time_asked_min: null, estimated_min_needed: 20 } }), "pass", 6, "ok"],
   ["T11: obstacle, no time, no estimate → default within cap", () => ext({ s: { originalCategory: "quick_task" }, l: { ...BOOKING, time_asked_min: null } }), "pass", 6, "ok"],
   ["T11: config off → 60% cap", () => decide(labels({ ...BOOKING }), buildFacts({ mode: "extension", session: session({ originalCategory: "quick_task" }), profile: profile(), now: AFTERNOON }, cfg), { ...cfg, obstacle_skips_category_cap: false }), "counter_offer", 6, "cap_continuation"],
@@ -389,6 +400,18 @@ check("T11 flags: obstacle / obstacle_override", () => {
   assert.equal(plain.flags.obstacle_override, false);
   assert.equal(start({ l: { ...BOOKING, relation_to_original: "n/a" } }).flags.obstacle, false);
   assert.equal(cfg.obstacle_skips_category_cap, true);
+  // (rev T12) used only when it gives more than the normal caps would
+  const within = ext({ l: { remaining_work: "the build", obstacle_named: true, time_asked_min: 10 } });
+  assert.equal(within.decision, "pass");
+  assert.equal(within.flags.obstacle_override, false);
+  const used = ext({ s: { originalCategory: "quick_task", agreedMin: 10 }, l: { ...BOOKING } });
+  assert.equal(used.flags.obstacle_override, true);
+  assert.deepEqual(used.flags.binding, []);
+  const spent = ext({ s: { originalCategory: "quick_task", obstacleOverrides: 1 }, l: { ...BOOKING } });
+  assert.equal(spent.flags.obstacle, true);
+  assert.equal(spent.flags.obstacle_override, false);
+  assert.equal(cfg.obstacle_overrides_per_session, 1);
+  assert.equal(buildFacts({ mode: "extension", session: session({ obstacleOverrides: 1 }), profile: profile(), now: AFTERNOON }, cfg).obstacle_overrides, 1);
 });
 check("remaining_work_categories are valid categories", () => {
   assert.deepEqual(cfg.remaining_work_categories, ["work_task", "quick_task", "messages", "watch_specific"]);
