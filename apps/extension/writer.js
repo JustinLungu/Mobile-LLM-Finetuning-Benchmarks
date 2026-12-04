@@ -189,6 +189,7 @@ export function writerMessages(ctx, prompt, problem = null) {
   if (INVALID.includes(ctx.category) && h[ctx.category]) hints.push(h[ctx.category]);
   if (ctx.flags?.overrun && h.overrun) hints.push(h.overrun);
   if (ctx.flags?.late_night && h.late_night) hints.push(h.late_night);
+  if (ctx.flags?.obstacle && ctx.decision !== "reject" && h.obstacle) hints.push(h.obstacle); // (rev T11)
   if (ctx.flags?.repeat_reject && ctx.decision === "reject" && h.repeat_reject) hints.push(h.repeat_reject);
   if (ctx.mode === "start" && h.start) hints.push(h.start);
 

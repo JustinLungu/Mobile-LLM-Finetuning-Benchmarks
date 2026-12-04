@@ -107,7 +107,7 @@ await check("extractIntent: good JSON -> labels, request shape", async () => {
   const r = await extractIntent(gen, extInput, P.extractor);
   assert.deepEqual(r.labels, {
     reason_category: "watch_specific", objective: "finish the React tutorial", time_asked_min: 10,
-    estimated_min_needed: 10, relation_to_original: "same", remaining_work: null,
+    estimated_min_needed: 10, relation_to_original: "same", remaining_work: null, obstacle_named: false, // (rev T11)
   });
   assert.equal(gen.calls[0].kind, "extract");
   assert.equal(gen.calls[0].schema, INTENT_SCHEMA);

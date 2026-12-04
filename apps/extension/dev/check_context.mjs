@@ -252,6 +252,19 @@ res = await turn('ask', { text: '10 more minutes to finish learning lean', video
 assert.equal(res.reply.fired_check, 'continuation_unspecified');
 assert.equal(logEntry(res.id).labels.remaining_work, null);
 assert.equal(session().declines, before.declines + 3);
+// (rev T11) A named obstacle + a stated time skips the category cap, but the
+// extension halving still applies (third extension: a quarter of 10 -> 3).
+res = await turn('ask', { text: '15 more min, the lean exercises page is so slow', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'the exercises page', time_asked_min: 15 }) });
+assert.equal(logEntry(res.id).labels.obstacle_named, true);
+assert.equal(logEntry(res.id).policy.flags.obstacle_override, true);
+assert.equal(res.reply.decision, 'counter_offer');
+assert.equal(res.reply.minutes, 3);
+assert.equal(res.reply.fired_check, 'cap_extension_limit');
+assert.match(generated.at(-1).messages[1].content, /holding their task up/, 'the writer is told about the obstacle');
+// The same words without an obstacle: no label.
+res = await turn('ask', { text: '15 more min for the lean exercises page', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'the exercises page', time_asked_min: 15 }) });
+assert.equal(logEntry(res.id).labels.obstacle_named, false);
+assert.equal(logEntry(res.id).policy.flags.obstacle, false);
 // The extractor's answer can't be read: 5 minutes, as before.
 res = await turn('ask', { text: 'please', video: null }, { intent: 'not json' });
 assert.equal(res.fallback, true);

@@ -5,7 +5,7 @@
 // (`generate`) and the prompts (CONFIG.prompts.*) come in as arguments.
 
 import {
-  CATEGORIES, RELATIONS, VIDEO_MATCHES, INVALID_CATEGORIES, contentWords, words, sameWord, remainingStrength, namedRemaining,
+  CATEGORIES, RELATIONS, VIDEO_MATCHES, INVALID_CATEGORIES, contentWords, words, sameWord, remainingStrength, namedRemaining, saysObstacle,
 } from "./policy.js";
 
 // Property order = generation order: the objective is written first, so the
@@ -171,6 +171,16 @@ export function resolveRemaining(labels, said, originalReason) {
   return null;
 }
 
+// (rev T11, USER DECISION R2b) Code-derived label: the user carries on with
+// the original task (relation same, a named remaining piece kept by
+// resolveRemaining) AND their message names an obstacle ("the booking site is
+// so slow", "the page won't load"). policy.js then grants the stated time
+// without the category/continuation cap. Always false at the start.
+export function obstacleNamed(labels, said) {
+  return labels.relation_to_original === "same" && !INVALID_CATEGORIES.includes(labels.reason_category)
+    && labels.remaining_work !== null && saysObstacle(said);
+}
+
 // -> { labels, raw, ms, timings, model, messages }. Throws on a model failure
 // or an unreadable answer: the caller then uses its fallback reply.
 export async function extractIntent(generate, input, prompt) {
@@ -197,6 +207,7 @@ export async function extractIntent(generate, input, prompt) {
   // min please" -> "the last slide"), restates the task ("finish studying"), or
   // misses a named piece (-> fallback on the message). See resolveRemaining().
   if (input.mode !== "start") labels.remaining_work = resolveRemaining(labels, said, input.originalReason);
+  labels.obstacle_named = obstacleNamed(labels, said);
   return { labels, raw: r.raw, ms: r.ms, timings: r.timings ?? null, model: r.model ?? null, messages };
 }
 

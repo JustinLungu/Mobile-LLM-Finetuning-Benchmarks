@@ -5,9 +5,9 @@ import { readFile } from "node:fs/promises";
 import {
   CATEGORIES, VALID_CATEGORIES, INVALID_CATEGORIES, FIRED_CHECKS, REJECT_CHECKS, COUNTER_CHECKS,
   buildFacts, decide, maxExtension, parseClock, minutesUntil, toUiDecision, extensionCounters, namesWork,
-  sameWord, remainingStrength, namedRemaining,
+  sameWord, remainingStrength, namedRemaining, saysObstacle,
 } from "../policy.js";
-import { groundedIn, resolveRemaining } from "../extract.js";
+import { groundedIn, resolveRemaining, obstacleNamed } from "../extract.js";
 
 const spec = JSON.parse(await readFile(new URL("../../../spec/wilo_prompt.json", import.meta.url), "utf8"));
 const cfg = spec.policy;
@@ -46,6 +46,9 @@ const labels = (over = {}) => ({
   reason_category: "work_task", objective: "x", time_asked_min: null, estimated_min_needed: null,
   relation_to_original: "same", remaining_work: "the exercises", video_match: null, ...over,
 });
+
+// (rev T11) "30 more min, the booking site is so slow" as extract.js labels it.
+const BOOKING = { reason_category: "quick_task", remaining_work: "the booking site", obstacle_named: true, time_asked_min: 30 };
 
 function ext({ s = {}, l = {}, v = null, now = AFTERNOON, p = profile() } = {}) {
   const facts = buildFacts({ mode: "extension", session: session({ now, ...s }), profile: p, video: v, now }, cfg);
@@ -211,7 +214,24 @@ const table = [
   // (rev T10) a leisure-type label on a continuation of a task is judged by the original's category
   ["T10: task continuation labelled leisure, nothing named → reject", () => ext({ l: { reason_category: "leisure", remaining_work: null, time_asked_min: 10 } }), "reject", 0, "continuation_unspecified"],
   ["T10: task continuation labelled check_feed, named → pass at 60% of the original cap", () => ext({ l: { reason_category: "check_feed", remaining_work: "the last chapter", time_asked_min: 40 } }), "counter_offer", 27, "cap_continuation"],
-  ["T10 R2: obstacle named on a quick task → 60% cap still applies", () => ext({ s: { originalCategory: "quick_task" }, l: { reason_category: "quick_task", remaining_work: "the booking site is so slow", time_asked_min: 30 } }), "counter_offer", 6, "cap_continuation"],
+  ["T10 R2: named piece without the obstacle label → 60% cap still applies", () => ext({ s: { originalCategory: "quick_task" }, l: { reason_category: "quick_task", remaining_work: "the booking site is so slow", time_asked_min: 30 } }), "counter_offer", 6, "cap_continuation"],
+  // (rev T11, USER DECISION R2b) a named obstacle + a stated time: the time asked, no category/continuation cap
+  ["T11: booking site slow, 30 asked → pass 30", () => ext({ s: { originalCategory: "quick_task", intent: "Book a train ticket to Zurich" }, l: { ...BOOKING } }), "pass", 30, "ok"],
+  ["T11: booking, next event in 20 → counter 20", () => ext({ s: { originalCategory: "quick_task", next: "Call at 14:20" }, l: { ...BOOKING } }), "counter_offer", 20, "cap_next_event"],
+  ["T11: booking, bedtime in 12 → counter 12", () => ext({ now: at(22, 48), s: { originalCategory: "quick_task" }, l: { ...BOOKING } }), "counter_offer", 12, "cap_bedtime"],
+  ["T11: booking, agreed 10 → extension limit 10", () => ext({ s: { originalCategory: "quick_task", agreedMin: 10 }, l: { ...BOOKING } }), "counter_offer", 10, "cap_extension_limit"],
+  ["T11: booking, 2nd extension → halving still applies (15)", () => ext({ s: { originalCategory: "quick_task", extensions: 1 }, l: { ...BOOKING } }), "counter_offer", 15, "cap_extension_limit"],
+  ["T11: obstacle without a stated time → normal 60% cap", () => ext({ s: { originalCategory: "quick_task" }, l: { ...BOOKING, time_asked_min: null, estimated_min_needed: 20 } }), "pass", 6, "ok"],
+  ["T11: obstacle, no time, no estimate → default within cap", () => ext({ s: { originalCategory: "quick_task" }, l: { ...BOOKING, time_asked_min: null } }), "pass", 6, "ok"],
+  ["T11: config off → 60% cap", () => decide(labels({ ...BOOKING }), buildFacts({ mode: "extension", session: session({ originalCategory: "quick_task" }), profile: profile(), now: AFTERNOON }, cfg), { ...cfg, obstacle_skips_category_cap: false }), "counter_offer", 6, "cap_continuation"],
+  ["T11: obstacle on work_task above the 0.6×45 cap → pass 30", () => ext({ l: { remaining_work: "the build", obstacle_named: true, time_asked_min: 30 } }), "pass", 30, "ok"],
+  ["T11: unnamed restatement still rejected (no obstacle label)", () => ext({ s: { originalCategory: "quick_task" }, l: { reason_category: "quick_task", remaining_work: null, time_asked_min: 30 } }), "reject", 0, "continuation_unspecified"],
+  ["T11: obstacle label without remaining work → still rejected", () => ext({ s: { originalCategory: "quick_task" }, l: { ...BOOKING, remaining_work: null } }), "reject", 0, "continuation_unspecified"],
+  ["T11: leisure session obstacle → leisure cap unchanged", () => ext({ s: { originalCategory: "leisure" }, l: { reason_category: "leisure", remaining_work: "the stream", obstacle_named: true, time_asked_min: 30 } }), "counter_offer", 18, "cap_continuation"],
+  ["T11: leisure_repeat still wins", () => ext({ s: { originalCategory: "leisure", leisureExtensions: 1 }, l: { reason_category: "leisure", remaining_work: "the stream", obstacle_named: true, time_asked_min: 30 } }), "reject", 0, "leisure_repeat"],
+  ["T11: different task still rejected", () => ext({ s: { originalCategory: "quick_task" }, l: { ...BOOKING, relation_to_original: "different" } }), "reject", 0, "different_task"],
+  ["T11: known video length still decides watch_specific", () => ext({ s: { originalCategory: "watch_specific" }, l: { reason_category: "watch_specific", remaining_work: "the video", obstacle_named: true, time_asked_min: 25 }, v: video(20) }), "reject", 0, "video_too_long"],
+  ["T11: late night, work task obstacle (late cap only for leisure-type) → pass 30", () => ext({ now: at(23, 30), p: profile("00:30"), s: { originalCategory: "quick_task" }, l: { ...BOOKING } }), "pass", 30, "ok"],
   ["start mode ignores remaining_work", () => start({ l: { reason_category: "work_task", relation_to_original: "same", remaining_work: null } }), "pass", 30, "ok"],
   // R5 long video (watch_specific only)
   ["start: watch_specific video 45 > 30 → reject", () => start({ pl: { minutes: 60 }, l: { reason_category: "watch_specific" }, v: video(45) }), "reject", 0, "video_too_long"],
@@ -340,6 +360,35 @@ check("resolveRemaining: R1 fallback on the message, R3 restatement dropped (rev
   // only for a valid continuation
   assert.equal(resolveRemaining(L(null, { relation_to_original: "different" }), lena, "Reply to messages"), null);
   assert.equal(resolveRemaining(L(null, { reason_category: "pressure" }), lena, "Reply to messages"), null);
+});
+check("saysObstacle / obstacleNamed (rev T11)", () => {
+  for (const t of ["30 more min, the booking site is so slow", "the build keeps crashing", "the page won't load", "the upload keeps timing out",
+    "the portal keeps logging me out", "I'm stuck on the last proof", "the app is so laggy today", "zoom froze again"]) assert.equal(saysObstacle(t), true, t);
+  for (const t of ["30 more min to finish booking", "one more slide to go", "I still need to answer Lena", "please, it's important", "I want to keep working"]) assert.equal(saysObstacle(t), false, t);
+  const L = (rw, over = {}) => ({ reason_category: "quick_task", relation_to_original: "same", remaining_work: rw, ...over });
+  const booking = "30 more min, the booking site is so slow";
+  assert.equal(obstacleNamed(L("the booking site"), booking), true);
+  assert.equal(obstacleNamed(L(null), "it's so slow, 10 more min"), false);              // nothing named
+  assert.equal(obstacleNamed(L("the last slide"), "5 more min for the last slide"), false); // no obstacle
+  assert.equal(obstacleNamed(L("the booking site", { relation_to_original: "different" }), booking), false);
+  assert.equal(obstacleNamed(L("the booking site", { relation_to_original: "n/a" }), booking), false);  // start mode
+  assert.equal(obstacleNamed(L("the booking site", { reason_category: "pressure" }), booking), false);
+  // lone obstacle words stay filler: they don't make a remaining piece by themselves (rev T10)
+  assert.equal(namedRemaining("it's so glitchy", "it's so glitchy, 10 more min", "Book a train ticket"), false);
+});
+check("T11 flags: obstacle / obstacle_override", () => {
+  const d = ext({ s: { originalCategory: "quick_task", next: "Call at 14:20" }, l: { ...BOOKING } });
+  assert.equal(d.flags.obstacle, true);
+  assert.equal(d.flags.obstacle_override, true);
+  assert.deepEqual(d.flags.binding, ["next_event"]);
+  const noTime = ext({ s: { originalCategory: "quick_task" }, l: { ...BOOKING, time_asked_min: null } });
+  assert.equal(noTime.flags.obstacle, true);
+  assert.equal(noTime.flags.obstacle_override, false);
+  const plain = ext({ l: { time_asked_min: 10 } });
+  assert.equal(plain.flags.obstacle, false);
+  assert.equal(plain.flags.obstacle_override, false);
+  assert.equal(start({ l: { ...BOOKING, relation_to_original: "n/a" } }).flags.obstacle, false);
+  assert.equal(cfg.obstacle_skips_category_cap, true);
 });
 check("remaining_work_categories are valid categories", () => {
   assert.deepEqual(cfg.remaining_work_categories, ["work_task", "quick_task", "messages", "watch_specific"]);

@@ -174,10 +174,28 @@ const FILLER_WORDS = new Set((
 // it concrete. Quantities: "one more slide", "the last chapter" (even when the
 // noun is the original task's: "slide" for "finish my slides"). Obstacles (USER
 // DECISION R2): "the booking site is so slow", "the build keeps crashing".
-export const QUALIFIER_WORDS = new Set((
-  "one two three four five six seven eight nine ten first last final next " +
-  "slow slowly stuck loading crashing crashed broken lagging laggy frozen freezing"
+// (rev T11) The obstacle words on their own: also used by saysObstacle().
+export const OBSTACLE_WORDS = new Set((
+  "slow slowly stuck loading crashing crashed crashes broken lagging laggy frozen freezing freezes froze " +
+  "glitching glitchy buggy"
 ).split(" "));
+export const QUALIFIER_WORDS = new Set([
+  ..."one two three four five six seven eight nine ten first last final next".split(" "),
+  ...OBSTACLE_WORDS,
+]);
+for (const w of OBSTACLE_WORDS) FILLER_WORDS.add(w);
+
+// (rev T11) Obstacles said as a phrase: "won't load", "keeps logging me out".
+const OBSTACLE_PHRASE_RE = /\b(?:won'?t|doesn'?t|does not|isn'?t|is not|not)\s+(?:load|loading|work|working|respond|responding|open|opening)\b|\b(?:timing|timed)\s+out\b|\b(?:logged|logging|logs|kicked|kicking|kicks)\s+me\s+out\b/i;
+
+// (rev T11) Does the user's message name an obstacle (something that holds the
+// task up)? "the booking site is so slow", "the build keeps crashing", "the
+// page won't load". Used by extract.js for labels.obstacle_named, which also
+// needs a named remaining piece (so a lone "it's so slow" is not enough).
+export function saysObstacle(text) {
+  const t = String(text ?? "");
+  return words(t).some((w) => OBSTACLE_WORDS.has(w)) || OBSTACLE_PHRASE_RE.test(t.replace(/’/g, "'"));
+}
 
 // Lowercase letter-only words: "Tom's reply!" -> ["toms", "reply"].
 export function words(text) {
@@ -253,6 +271,8 @@ export function decide(labels, facts, cfg) {
     repeat_reject: (facts.declines || 0) > 0,
     asked_above_plan: !ext && isNum(labels.time_asked_min) && isNum(facts.plan_min) && labels.time_asked_min > facts.plan_min,
     continuation,
+    obstacle: continuation && labels.obstacle_named === true, // (rev T11) the user named what holds the task up
+    obstacle_override: false,      // (rev T11) ... and asked a time: category/continuation cap skipped
     short_of_video: false,
     video_limit: null,             // video_too_long only: which limit the video does not fit (VIDEO_LIMIT_ORDER)
     binding: [],
@@ -276,6 +296,7 @@ export function decide(labels, facts, cfg) {
   const lateCap = facts.late_night && (ln.categories || []).includes(cat) ? ln.cap_min : null;
   const isVideoCat = (cfg.video_length_categories || []).includes(cat);
   const known = { category_cap_min: capCat };
+  const rwCats = cfg.remaining_work_categories || [];
 
   if (ext) {
     // R2: one relaxing extension per session (leisure, news, feeds share it).
@@ -301,7 +322,6 @@ export function decide(labels, facts, cfg) {
     // (rev T10) also when the extractor gives a leisure-type category to a
     // continuation of a task ("let me keep studying" -> leisure/same): carrying
     // on with the original activity is judged by the original's category.
-    const rwCats = cfg.remaining_work_categories || [];
     if (continuation && (rwCats.includes(cat) || rwCats.includes(facts.original_category))
         && !(isVideoCat && isNum(facts.video_remaining_min)) && !namesWork(labels.remaining_work)) {
       return result("reject", 0, "continuation_unspecified", known);
@@ -333,11 +353,24 @@ export function decide(labels, facts, cfg) {
   else if (isNum(facts.plan_min)) asked = isNum(labels.time_asked_min) ? Math.min(labels.time_asked_min, facts.plan_min) : facts.plan_min;
   else asked = isNum(labels.time_asked_min) ? labels.time_asked_min : null;
 
+  // (rev T11, USER DECISION R2b) A named obstacle on the ongoing task ("30
+  // more min, the booking site is so slow") with a stated time gets the time
+  // asked: no category cap, no 60% continuation cap. Only for task-type
+  // continuations (the same categories as R4c) without a known video length.
+  // The hard limits below still apply (next event, bedtime, extension
+  // halving, late night, max_minutes): if one cuts it, it is a counter-offer.
+  const obstacleOverride = ext && flags.obstacle && cfg.obstacle_skips_category_cap === true && isNum(asked)
+    && (rwCats.includes(cat) || rwCats.includes(facts.original_category)) && !(isVideoCat && isNum(video));
+  flags.obstacle_override = obstacleOverride;
+
   let needed;
   let neededFrom; // "video" | "cap" | null
   if (isVideoCat && isNum(video)) {
     needed = video;
     neededFrom = "video";
+  } else if (obstacleOverride) {
+    needed = asked;
+    neededFrom = null;
   } else {
     const want = asked ?? (isNum(labels.estimated_min_needed) ? labels.estimated_min_needed : cfg.default_estimate_min ?? 10);
     needed = Math.min(want, capCat);

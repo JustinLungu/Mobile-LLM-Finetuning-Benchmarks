@@ -38,6 +38,7 @@
       "messages",
       "watch_specific"
     ],
+    "obstacle_skips_category_cap": true,
     "late_night": {
       "before_bedtime_min": 60,
       "after_bedtime_min": 360,
@@ -126,6 +127,7 @@
       "laziness": "The user is drifting out of boredom or inertia: suggest one concrete, pleasant thing to do instead.",
       "overrun": "They have been on much longer than this needed: gently ask if it's still worth it.",
       "late_night": "It's late: sleep and rest are the best arguments.",
+      "obstacle": "Something is holding their task up: acknowledge it in a few of your own words (don't repeat their sentence).",
       "repeat_reject": "They already heard no: same answer, shorter, no new arguments.",
       "start": "This is the start of the session: be welcoming and brief."
     },
