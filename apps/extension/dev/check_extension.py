@@ -295,8 +295,13 @@ def main() -> int:
         chrome.evaluate(page, page_js("r.getElementById('sure').click(); return true;"))
         for answer in ["23:00", "Balanced", "Scrolling too long", "Reading"]:
             wait_for(lambda: chrome.evaluate(page, page_js(f"const c = [...r.querySelectorAll('.chip')].find(c => c.textContent === {json.dumps(answer)}); if (c) c.click(); return !!c;")), 5, every=0.2, what=f"answer {answer}")
+        # "What do you value?" takes several answers (Continue); later questions
+        # (e.g. "Anything planned for later today?") are skipped.
+        wait_for(lambda: chrome.evaluate(page, page_js(
+            "if (r.getElementById('intent')) return true; const c = r.getElementById('continue-setup');"
+            " if (c && !c.disabled) { c.click(); return false; } const s = r.getElementById('skip-one'); if (s) s.click(); return false;")),
+            10, every=0.3, what="start screen")
         print("Onboarding answered")
-        wait_for(lambda: chrome.evaluate(page, page_js("return !!r.getElementById('intent');")), 10, every=0.3, what="start screen")
         print("Start screen shown")
         chrome.evaluate(page, page_js("r.querySelector('.chip[data-min=\"10\"]').click(); return true;"))
         screenshot("start")
@@ -349,22 +354,33 @@ def main() -> int:
         negotiations = [e for e in log if e["kind"] == "negotiation"]
         note = chrome.evaluate(sw, "wilo.currentNote()")
         print(f"\nWhat Wilo knows (memory note):\n{note}")
-        print(f"\nLast reply in the log (Wilo saw {negotiations[-1]['historyTurns']} earlier exchanges):")
+        print(f"\nLast reply in the log (the extractor saw {negotiations[-1]['historyTurns']} earlier exchanges):")
         print(json.dumps(negotiations[-1]["reply"], indent=2, ensure_ascii=False))
-        # Where each reply's time went: reading the prompt (minus the part
-        # reused from the previous reply) and writing the answer.
+        print("\nDecisions (extracted labels -> policy):")
+        for i, e in enumerate(negotiations, 1):
+            labels, policy, writer = e.get("labels") or {}, e.get("policy") or {}, e.get("writer") or {}
+            print(
+                f"  [{i}] {labels.get('reason_category', '-')}/{labels.get('relation_to_original', '-')}"
+                f" left {labels.get('remaining_work')!r} asked {labels.get('time_asked_min')} est {labels.get('estimated_min_needed')} video {labels.get('video_match')}"
+                f" -> {policy.get('decision', '-')} {policy.get('minutes', '-')} min ({policy.get('fired_check', '-')})"
+                f", writer attempts {writer.get('attempts', '-')}{' templated' if writer.get('templated') else ''}"
+                + (f", error {e['error']}" if e.get("error") else "")
+            )
+        # Where each reply's time went, per model call (extract, match, write):
+        # reading the prompt (minus the part reused from the cache) and writing the answer.
         print("\nTimings (read = prompt tokens processed, reused = taken from the cache, write = tokens generated):")
         for i, e in enumerate(negotiations, 1):
-            t = e.get("timings") or {}
-            if not t:
+            calls = {kind: t for kind, t in (e.get("timings") or {}).items() if t}
+            if not calls:
                 print(f"  [{i}] no timings")
                 continue
-            print(
-                f"  [{i}] read {t.get('prompt_n', '?')} tokens in {t.get('prompt_ms', 0) / 1000:.1f} s, "
-                f"reused {t.get('cache_n', '?')}, "
-                f"write {t.get('predicted_n', '?')} tokens in {t.get('predicted_ms', 0) / 1000:.1f} s"
-                + (f", message starts after {t['first_word_ms'] / 1000:.1f} s (estimate)" if "first_word_ms" in t else "")
-            )
+            for kind, t in calls.items():
+                print(
+                    f"  [{i}] {kind:7} read {t.get('prompt_n', '?')} tokens in {t.get('prompt_ms', 0) / 1000:.1f} s, "
+                    f"reused {t.get('cache_n', '?')}, "
+                    f"write {t.get('predicted_n', '?')} tokens in {t.get('predicted_ms', 0) / 1000:.1f} s"
+                    + (f", message starts after {t['first_word_ms'] / 1000:.1f} s (estimate)" if "first_word_ms" in t else "")
+                )
         conversations = [e for e in log if e["kind"] == "conversation"]
         if conversations:
             c = conversations[-1]

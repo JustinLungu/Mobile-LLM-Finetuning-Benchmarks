@@ -81,8 +81,9 @@ def upload_target() -> dict | None:
 
 
 def write_config() -> None:
-    # The memory note is per user: the extension adds the user's own note after
-    # memory_header, in place of the training data's example.
+    # The extension's prompts (extractor, video_matcher, writer) and decision
+    # limits (policy). The older single prompt (rules, memory_header) is only
+    # for the training data. The user's memory note goes to the writer.
     spec = json.loads((REPO_ROOT / "spec" / "wilo_prompt.json").read_text())
     registry = yaml.safe_load((REPO_ROOT / "models" / "registry.yaml").read_text())["models"]
     models = []
@@ -95,9 +96,9 @@ def write_config() -> None:
             "sizeBytes": gguf["size_bytes"],
         })
     config = {
-        "rules": spec["rules"],
-        "memoryHeader": spec["memory_header"],
         "maxTokens": spec["max_tokens"],
+        "policy": spec["policy"],
+        "prompts": {"extractor": spec["extractor"], "videoMatcher": spec["video_matcher"], "writer": spec["writer"]},
         "models": models,
         # Best judgment of the base models in our browser tests (README).
         "defaultModel": "llama3.2-3b",

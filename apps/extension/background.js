@@ -8,9 +8,11 @@
 //                    the open sessions (openState). Kept.
 
 import { cleanVideo, observeVideo, videoText } from "./video-context.js";
-import { conversationHistory } from "./conversation.js";
 import { CONFIG } from "./generated/config.js";
-import { PLAN_SCHEMA, REPLY_SCHEMA, SITES, capPlan, capReply, modelByKey, planText, situationText, systemPrompt } from "./wilo.js";
+import { SITES, dayTime, modelByKey } from "./wilo.js";
+import { buildFacts, decide, extensionCounters, toUiDecision } from "./policy.js";
+import { extractIntent, intentMessages, matchVideo } from "./extract.js";
+import { TEMPLATES, writeMessage, writerContext } from "./writer.js";
 import { ONBOARDING, cleanRule, freeWindowNow, memoryNote, nextQuestion, recentSessions, recordAnswer } from "./memory.js";
 
 // A session ends when no tab of the site has been open for this long.
@@ -133,7 +135,9 @@ async function sendLoad() {
     model: await modelToLoad(),
     noSchema: !!settings.noSchema, // test only, see offscreen.js
     gpuFailedOn: (await chrome.storage.local.get("gpuFailedOn")).gpuFailedOn || "", // see gpuCheck in offscreen.js
-    system: systemPrompt(await currentNote()),
+    // One system prompt per call (extract.js, writer.js), each kept warm. They
+    // are static: the memory note goes in the writer's user message.
+    systems: { extract: CONFIG.prompts.extractor.system, match: CONFIG.prompts.videoMatcher.system, write: CONFIG.prompts.writer.system },
     max_tokens: CONFIG.maxTokens,
   });
 }
@@ -146,29 +150,104 @@ async function restartModel() {
 }
 
 // --- Asking Wilo -------------------------------------------------------------
+// Each turn (start of a session, or more time at time-up) runs three steps:
+// the model reads what the user wants (extract.js, call 1) and, at time-up
+// with a video open, whether the video fits it (call 2); code decides
+// (policy.js); the model writes the message for that decision, which code
+// checks (writer.js, call 3). The model never chooses the minutes.
 
-function fallbackReply(reason) {
-  return {
-    relation: "vague",
-    video_alignment: "unclear",
-    assessment: `No model reply (${reason}).`,
-    decision: "counter_offer",
-    minutes: 5,
-    message: "My brain isn't ready yet, so here are 5 minutes. Let's check in again after that.",
-  };
+// The model, as extract.js and writer.js call it (one offscreen request).
+async function generate(req) {
+  const r = await chrome.runtime.sendMessage({ target: "offscreen", type: "generate", ...req });
+  if (!r || !r.ok) throw new Error(r ? r.error : "no answer from the model page");
+  return r;
 }
 
-function parseReply(raw) {
-  const reply = JSON.parse(raw);
-  for (const field of REPLY_SCHEMA.required) {
-    if (!(field in reply)) throw new Error(`missing ${field}`);
+// One turn of the pipeline. `source` is the session (extension) or the plan
+// (start); `video` is already cleaned. Never throws: when the model isn't
+// ready or its reading can't be used, the turn is a fallback (5 minutes at
+// time-up, the plan as it is at the start). The reply uses the words of the
+// page (content.js): grant/counter_offer/decline, or accept/counter_offer/ask.
+async function negotiate(mode, source, userSays, video) {
+  const ext = mode === "extension";
+  const cfg = CONFIG.policy;
+  const now = new Date();
+  const input = {
+    mode, userText: userSays, originalReason: source.intent, turns: source.turns || [],
+    nowText: dayTime(now), app: source.app, plannedMin: ext ? null : source.minutes,
+  };
+  const facts = buildFacts({ mode, session: ext ? source : null, plan: ext ? null : source, profile: await getProfile(), video, now }, cfg);
+  const out = {
+    situation: intentMessages(input, CONFIG.prompts.extractor)[1].content, // what the extractor reads
+    labels: null, facts, policy: null, writer: null, raw: null, error: null, model: null, ms: 0, timings: null,
+  };
+  const fallback = (error) => {
+    const minutes = ext ? cfg.fallback_minutes : source.minutes;
+    out.error = error;
+    out.policy = { decision: ext ? "counter_offer" : "pass", minutes, fired_check: "fallback", flags: {} };
+    out.reply = { decision: toUiDecision(mode, out.policy.decision), minutes, message: TEMPLATES.fallback({ mode, minutes }), fired_check: "fallback" };
+    return out;
+  };
+
+  const { model } = await chrome.storage.session.get("model");
+  if (!model || model.state !== "ready") return fallback(`model ${model ? model.state : "not started"}`);
+  let ex;
+  try {
+    ex = await extractIntent(generate, input, CONFIG.prompts.extractor);
+  } catch (e) {
+    if (e.raw) out.raw = { extract: e.raw, match: null, write: [] };
+    return fallback(String(e.message || e));
   }
-  if (!REPLY_SCHEMA.properties.video_alignment.enum.includes(reply.video_alignment)) throw new Error("invalid video_alignment");
-  reply.minutes = Math.max(0, Math.min(240, Math.round(Number(reply.minutes) || 0)));
-  // A grant of 0 minutes isn't a grant.
-  if (reply.decision === "grant" && reply.minutes === 0) reply.minutes = 5;
-  if (reply.decision === "decline") reply.minutes = 0;
-  return reply;
+  // Call 2 only at time-up, with a video whose title is known.
+  const match = ext && video?.title
+    ? await matchVideo(generate, { objective: ex.labels.objective, originalReason: source.intent, videoText: videoText(source, video) }, CONFIG.prompts.videoMatcher)
+    : null;
+  const labels = { ...ex.labels, video_match: match ? match.video_match : null };
+  const policy = decide(labels, facts, cfg);
+  const ctx = writerContext({
+    mode, policy, facts, labels, userText: userSays, nowText: input.nowText, app: source.app,
+    nextEvent: source.next, memoryNote: await currentNote(), cfg,
+  });
+  const w = await writeMessage(generate, ctx, CONFIG.prompts.writer);
+
+  Object.assign(out, {
+    labels, policy,
+    writer: { attempts: w.attempts, templated: w.templated, problems: w.problems },
+    raw: { extract: ex.raw, match: match ? match.raw : null, write: w.raw },
+    model: ex.model,
+    ms: (ex.ms || 0) + (match ? match.ms || 0 : 0) + (w.ms || 0),
+    timings: { extract: ex.timings, match: match ? match.timings : null, write: w.timings },
+  });
+  if (match?.error) out.matchError = match.error;
+  out.reply = {
+    decision: toUiDecision(mode, policy.decision),
+    // A start-mode "ask" keeps the plan's minutes, so the page can still start it.
+    minutes: !ext && policy.decision === "reject" ? source.minutes : policy.minutes,
+    message: w.message,
+    category: policy.category,
+    fired_check: policy.fired_check,
+  };
+  return out;
+}
+
+// What a turn keeps of a negotiation (stored in the session or plan, and logged).
+function turnOf(r, userSays, extra = {}) {
+  return {
+    id: crypto.randomUUID(),
+    at: new Date().toISOString(),
+    ...extra,
+    says: userSays,
+    situation: r.situation,
+    raw: r.raw, // what the model said: {extract, match, write: [drafts]}
+    reply: r.reply, // what the user saw (decided by policy.js)
+    labels: r.labels,
+    facts: r.facts,
+    policy: r.policy,
+    writer: r.writer,
+    error: r.error,
+    model: r.model,
+    ms: r.ms,
+  };
 }
 
 async function askWilo(site, userSays, video) {
@@ -176,44 +255,9 @@ async function askWilo(site, userSays, video) {
   const sessions = await getSessions();
   const session = sessions[site];
   if (!session) return { error: "no session" };
-  const currentVideo = cleanVideo(video, site);
-  const system = systemPrompt(await currentNote(), currentVideo);
-  const user = situationText(session, userSays, new Date(), videoText(session, currentVideo));
-  const history = conversationHistory(session.turns);
-  const messages = [{ role: "system", content: system }, ...history, { role: "user", content: user }];
-
-  const { model } = await chrome.storage.session.get("model");
-  let reply, result = null, error = null;
-  if (!model || model.state !== "ready") {
-    error = `model ${model ? model.state : "not started"}`;
-    reply = fallbackReply(error);
-  } else {
-    result = await chrome.runtime.sendMessage({ target: "offscreen", type: "generate", messages, schema: REPLY_SCHEMA });
-    try {
-      if (!result || !result.ok) throw new Error(result ? result.error : "no answer from the model page");
-      reply = parseReply(result.raw);
-    } catch (e) {
-      error = String(e.message || e);
-      reply = fallbackReply("the reply couldn't be read");
-    }
-  }
-
-  // Safety net: limit how many minutes Wilo can give (see capReply).
-  const capped = capReply(reply, session, { fallback: !!error, video: currentVideo });
-  reply = capped.reply;
-
-  const turn = {
-    id: crypto.randomUUID(),
-    at: new Date().toISOString(),
-    says: userSays,
-    situation: user,
-    raw: error ? null : result.raw, // what the model said
-    reply, // what was applied (after the safety net)
-    cappedFrom: capped.capped ? capped.modelMinutes : undefined,
-    error,
-    model: result && result.model,
-    ms: result && result.ms,
-  };
+  const r = await negotiate("extension", session, userSays, cleanVideo(video, site));
+  const reply = r.reply;
+  const turn = turnOf(r, userSays);
   // Added to the session as it is now (re-read in serial): a check-in may
   // have changed it while Wilo was thinking. Only if it's still the same
   // session and conversation: if it ended (and maybe a new one started), or
@@ -221,7 +265,8 @@ async function askWilo(site, userSays, video) {
   // taken in another tab), the reply came too late and is dropped, grant
   // included. Logged all the same, marked discarded, unless the user deleted
   // their conversations meanwhile: then it's dropped and not logged.
-  const entry = { kind: "negotiation", site, app: session.app, ...turn, historyTurns: history.length / 2, timings: result && result.timings };
+  const historyTurns = (session.turns || []).filter((t) => t.reply).slice(-4).length; // quoted to the extractor
+  const entry = { kind: "negotiation", site, app: session.app, ...turn, matchError: r.matchError, historyTurns, timings: r.timings };
   const applied = await serial(async () => {
     const s = (await getSessions())[site];
     if (!s || s.id !== session.id || s.extensions !== session.extensions || clears !== logClears) return false;
@@ -234,7 +279,7 @@ async function askWilo(site, userSays, video) {
     if (reply.decision === "grant") await grant(site, reply.minutes, "granted");
     return true;
   });
-  if (applied) return { reply, id: turn.id, fallback: !!error };
+  if (applied) return { reply, id: turn.id, fallback: !!r.error };
   // Checked right before appending: a delete clicked later empties the log after this entry.
   if (clears === logClears) await appendLog({ ...entry, discarded: true });
   // The tab that asked shows the site as it is now instead (see content.js).
@@ -249,15 +294,23 @@ async function grant(site, minutes, outcome) {
   return session;
 }
 
+// The last turn of the current conversation is the request just granted (or
+// the offer just taken): its category counts toward the session's limits on
+// relaxing and video extensions (policy.js).
 async function extend(site, minutes) {
-  return updateSession(site, (s) => s && {
-    ...s,
-    endsAt: Date.now() + minutes * 60000,
-    grantedExtraMin: (s.grantedExtraMin || 0) + minutes,
-    lastExtensionMin: minutes,
-    turns: s.turns.map((turn, i) => i === s.turns.length - 1 ? { ...turn, acceptedMinutes: minutes } : turn),
-    extensions: s.extensions + 1,
-    declines: 0,
+  return updateSession(site, (s) => {
+    if (!s) return s;
+    const last = s.turns.length > (s.conversationFrom || 0) ? s.turns[s.turns.length - 1] : null;
+    return {
+      ...s,
+      endsAt: Date.now() + minutes * 60000,
+      grantedExtraMin: (s.grantedExtraMin || 0) + minutes,
+      lastExtensionMin: minutes,
+      turns: s.turns.map((turn, i) => i === s.turns.length - 1 ? { ...turn, acceptedMinutes: minutes } : turn),
+      extensions: s.extensions + 1,
+      declines: 0,
+      ...extensionCounters(s, last?.policy?.category, CONFIG.policy),
+    };
   });
 }
 
@@ -283,43 +336,10 @@ async function reviewPlan(site, userSays, video) {
   const clears = logClears;
   const plan = (await getPlans())[site];
   if (!plan) return { error: "no plan" };
-  const note = await currentNote();
-  const currentVideo = cleanVideo(video, site);
-  const user = planText(plan, userSays) + "\n\n" + videoText({}, currentVideo);
-  const history = conversationHistory(plan.turns);
-  const messages = [{ role: "system", content: systemPrompt(note, currentVideo) }, ...history, { role: "user", content: user }];
-
-  const { model } = await chrome.storage.session.get("model");
-  let reply, result = null, error = null;
-  if (!model || model.state !== "ready") {
-    error = `model ${model ? model.state : "not started"}`;
-    reply = { assessment: `No model reply (${error}).`, decision: "accept", minutes: plan.minutes, message: "I'm still waking up, so your plan starts as it is. Have a good one!" };
-  } else {
-    result = await chrome.runtime.sendMessage({ target: "offscreen", type: "generate", messages, schema: PLAN_SCHEMA });
-    try {
-      if (!result || !result.ok) throw new Error(result ? result.error : "no answer from the model page");
-      reply = JSON.parse(result.raw);
-      for (const f of PLAN_SCHEMA.required) if (!(f in reply)) throw new Error(`missing ${f}`);
-    } catch (e) {
-      error = String(e.message || e);
-      reply = { assessment: "The reply couldn't be read.", decision: "accept", minutes: plan.minutes, message: "Sounds like a plan. Have a good one!" };
-    }
-  }
-  const capped = capPlan(reply, plan);
-  reply = capped.reply;
-  const turn = {
-    id: crypto.randomUUID(),
-    at: new Date().toISOString(),
-    phase: "start",
-    says: userSays || null,
-    situation: user,
-    raw: error ? null : result.raw,
-    reply,
-    error,
-    cappedFrom: capped.cappedFrom,
-    model: result && result.model,
-    ms: result && result.ms,
-  };
+  // The open video counts at the start too (a video too long for its slot),
+  // but isn't matched against the plan.
+  const r = await negotiate("start", plan, userSays || null, cleanVideo(video, site));
+  const turn = turnOf(r, userSays || null, { phase: "start" });
   // Add the turn to the plan as it is now: the user may have left (or come
   // back) while Wilo was thinking. Only if it's still the same plan: if it
   // ended (and maybe a new one was written), the reply came too late and is
@@ -331,9 +351,9 @@ async function reviewPlan(site, userSays, video) {
     await setPlan(site, { ...current, turns: [...current.turns, turn] });
     return true;
   });
-  if (clears === logClears) await appendLog({ kind: "plan-review", site, app: plan.app, next: plan.next, ...turn, timings: result && result.timings, discarded: applied ? undefined : true });
+  if (clears === logClears) await appendLog({ kind: "plan-review", site, app: plan.app, next: plan.next, ...turn, timings: r.timings, discarded: applied ? undefined : true });
   if (!applied) return { error: "plan changed", stale: true };
-  return { reply, id: turn.id, fallback: !!error };
+  return { reply: r.reply, id: turn.id, fallback: !!r.error };
 }
 
 function newSession(app, intent, next, minutes, now, extra = {}) {
@@ -347,6 +367,10 @@ function newSession(app, intent, next, minutes, now, extra = {}) {
     endsAt: now + minutes * 60000,
     extensions: 0,
     declines: 0,
+    leisureExtensions: 0, // relaxing/news/feed extensions granted (policy.js)
+    watchExtensions: 0, // extensions to watch a specific video
+    originalCategory: null, // what the plan was for, as the extractor read it
+    estimatedMin: null, // how long the plan should take
     lastSeen: now,
     videos: [],
     tabVideos: {},
@@ -386,6 +410,14 @@ async function endSession(site, s, reason, how = null) {
   await updateSession(site, () => undefined);
 }
 
+// The prompts are in spec/wilo_prompt.json (extractor, video_matcher, writer).
+const PROMPTS_VERSION = "v2";
+
+// A turn as saved in a conversation entry.
+function loggedTurn({ id, says, situation, raw, reply, error, model, labels, facts, policy }) {
+  return { id, says, situation, raw, reply, error, model, labels, facts, policy };
+}
+
 // One time-up conversation is over: save it whole, with how it ended, as a
 // ready-made example for fine-tuning (testers send us these logs).
 // endedAt: when it ended, earlier than now if the user left the site.
@@ -408,8 +440,8 @@ async function closeConversation(site, outcome, minutes = 0, endedAt = Date.now(
       fastForwarded: !!s.fastForwarded, // "Time's up now" was used: not a real time-up
       minutes,
       memoryNote: note,
-      system: systemPrompt(note),
-      turns: turns.map(({ id, says, situation, raw, reply, error, model }) => ({ id, says, situation, raw, reply, error, model })),
+      prompts: PROMPTS_VERSION,
+      turns: turns.map(loggedTurn),
     });
   }
   await updateSession(site, (x) => x && { ...x, conversationFrom: x.turns.length });
@@ -421,8 +453,8 @@ async function logPlanConversation(site, plan, outcome) {
   const note = await currentNote();
   await appendLog({
     kind: "conversation", phase: "start", site, app: plan.app, intent: plan.intent, next: plan.next,
-    plannedMin: plan.minutes, outcome, minutes: 0, memoryNote: note, system: systemPrompt(note),
-    turns: plan.turns.map(({ id, says, situation, raw, reply, error, model }) => ({ id, says, situation, raw, reply, error, model })),
+    plannedMin: plan.minutes, outcome, minutes: 0, memoryNote: note, prompts: PROMPTS_VERSION,
+    turns: plan.turns.map(loggedTurn),
   });
 }
 
@@ -811,7 +843,7 @@ const handlers = {
     if (free) {
       // Re-checked in serial: another tab of the site may have just started one.
       const started = await serial(async () => (await getSessions())[msg.site] ? null
-        : updateSession(msg.site, () => newSession(app, "Free time (your rule)", "", free.minutesLeft, now, { free: true })));
+        : updateSession(msg.site, () => newSession(app, "Free time (your rule)", "", free.minutesLeft, now, { free: true, estimatedMin: free.minutesLeft })));
       if (!started) return { session: (await getSessions())[msg.site], now };
       const d = new Date(now);
       await appendLog({ kind: "start", site: msg.site, app, intent: started.intent, minutes: free.minutesLeft, next: "", hour: d.getHours(), weekday: d.getDay(), free: true });
@@ -894,7 +926,7 @@ const handlers = {
     const minutes = Math.max(1, Math.min(240, Math.round(Number(msg.minutes) || 0)));
     const now = Date.now();
     const session = await serial(() => updateSession(msg.site, () =>
-      newSession(SITES[msg.site] || msg.site, String(msg.intent || "").slice(0, 200), String(msg.next || "").slice(0, 200), minutes, now),
+      newSession(SITES[msg.site] || msg.site, String(msg.intent || "").slice(0, 200), String(msg.next || "").slice(0, 200), minutes, now, { estimatedMin: minutes }),
     ));
     const d = new Date(now);
     await appendLog({ kind: "start", site: msg.site, app: session.app, intent: session.intent, minutes, next: session.next, hour: d.getHours(), weekday: d.getDay() });
@@ -932,8 +964,14 @@ const handlers = {
       if (!plan) return null;
       const minutes = Math.max(1, Math.min(plan.minutes, Math.round(Number(msg.minutes) || plan.minutes)));
       const now = Date.now();
+      // What the plan is for, and how long it should take, as Wilo last read it
+      // (policy.js: shorter slots to carry on, overrun).
+      const read = [...plan.turns].reverse().find((t) => t.labels && t.policy);
       const session = await updateSession(msg.site, () => ({
-        ...newSession(plan.app, plan.intent, plan.next, minutes, now),
+        ...newSession(plan.app, plan.intent, plan.next, minutes, now, {
+          originalCategory: read ? read.policy.category : null,
+          estimatedMin: read?.labels.estimated_min_needed ?? minutes,
+        }),
         turns: plan.turns,
         conversationFrom: plan.turns.length,
         plannedMin: plan.minutes,
@@ -957,8 +995,8 @@ const handlers = {
       outcome: minutes === plan.minutes ? "plan accepted" : "took offer",
       minutes,
       memoryNote: note,
-      system: systemPrompt(note),
-      turns: plan.turns.map(({ id, says, situation, raw, reply, error, model }) => ({ id, says, situation, raw, reply, error, model })),
+      prompts: PROMPTS_VERSION,
+      turns: plan.turns.map(loggedTurn),
     });
     return { session };
   },
@@ -1187,4 +1225,4 @@ chrome.runtime.onInstalled.addListener((details) => {
 });
 
 // For debugging from the service worker's DevTools console (and dev/check_extension.py).
-globalThis.wilo = { restartModel, handlers, currentNote, getProfile, memoryNote, nextQuestion, capReply, getTabSites, endLeft: (site) => serial(() => endLeft(site)), boot: () => serial(boot) };
+globalThis.wilo = { restartModel, handlers, currentNote, getProfile, memoryNote, nextQuestion, decide, buildFacts, getTabSites, endLeft: (site) => serial(() => endLeft(site)), boot: () => serial(boot) };

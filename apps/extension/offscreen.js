@@ -8,7 +8,7 @@ import { Wllama } from "./vendor/index.js";
 let wllama = null;
 let loading = null; // Promise while a model loads
 let current = null; // { key, url } of the loaded model
-let maxTokens = 128;
+let maxTokens = 128; // default reply length, from load; a request may ask for another
 // Test only (settings.noSchema, check_extension.py --no-schema): answer
 // without forcing the JSON format, to measure what forcing it costs. Replies
 // then often can't be read, so Wilo falls back to its default answers.
@@ -168,9 +168,33 @@ async function withTimeout(promise, ms, message) {
   }
 }
 
-// Load the model and process Wilo's rules once (warm-up), on the GPU when
-// possible. Keep a failed engine isolated from the fallback worker.
-async function startEngine(file, system, useGpu, reportStage) {
+// The system prompts to warm up, as [kind, prompt] pairs. Each reply is made by
+// one of three model calls (extract, match, write), each with its own fixed
+// system prompt. Warmed in the order write, match, extract, so that extract,
+// the first call of each turn, is the most recently used. The legacy single
+// `system` string is warmed as before.
+function warmList(systems, system) {
+  if (systems) {
+    const list = ["write", "match", "extract"].filter((k) => systems[k]).map((k) => [k, systems[k]]);
+    if (list.length) return list;
+  }
+  return [["system", system || ""]];
+}
+
+// Load the model and process each system prompt once (warm-up), on the GPU
+// when possible. Keep a failed engine isolated from the fallback worker.
+//
+// Keeping one cached prompt per call kind: wllama 3.13 runs llama.cpp's server
+// with several "slots" (n_parallel). Each slot keeps the tokens of the last
+// request it ran, and a new request goes to the idle slot whose cached tokens
+// share the longest start with it (or, if none is similar, the least recently
+// used one). wllama has no way to choose the slot or to save and restore the
+// cache, but this routing is enough: after the warm-up the three system
+// prompts sit in three different slots, and each later call of a kind reuses
+// its own system prompt instead of re-reading it. With kv_unified all slots
+// share the one n_ctx pool; when a long request needs the room, the server
+// clears idle slots, which then just re-read their system prompt once.
+async function startEngine(file, prompts, useGpu, reportStage) {
   const engine = new Wllama({ default: chrome.runtime.getURL("vendor/wllama.wasm") }, { suppressNativeLog: !useGpu });
   const deadline = performance.now() + 90000;
   const runStage = async (stage, run) => {
@@ -186,27 +210,38 @@ async function startEngine(file, system, useGpu, reportStage) {
     const loadMs = await runStage(`Loading model on the ${backend}`, () => engine.loadModel([file], {
       n_ctx: 16384, // rules, bounded conversation history, and live playback facts
       reasoning: false, // Qwen and Gemma would otherwise "think" first: slower, and not what we trained
+      // One slot per call kind (extract, match, write) plus a spare; see above.
+      n_parallel: 4,
+      kv_unified: true,
       // Limit the amount of prompt work in one WebGPU dispatch batch.
       ...(useGpu ? { n_batch: 128, n_ubatch: 128 } : { n_gpu_layers: 0 }),
     }));
-    // Cache the shared system prompt before the first real request. Generate
-    // just one token to verify inference and leave room for the live context.
-    const warmMs = await runStage(`Warming up the model on the ${backend}`, () => engine.createChatCompletion({
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: "Hi" },
-      ],
-      max_tokens: 1,
-      temperature: 0,
-    }));
-    return { engine, loadMs, warmMs };
+    // Cache each system prompt before the first real request. Generate just
+    // one token to verify inference and leave room for the live context.
+    const warmMsByKind = {};
+    let warmMs = 0;
+    for (const [kind, system] of prompts) {
+      const stage = prompts.length > 1 ? `Warming up the model on the ${backend} (${kind})` : `Warming up the model on the ${backend}`;
+      warmMsByKind[kind] = await runStage(stage, () => engine.createChatCompletion({
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: "Hi" },
+        ],
+        max_tokens: 1,
+        temperature: 0,
+      }));
+      warmMs += warmMsByKind[kind];
+    }
+    return { engine, loadMs, warmMs, warmMsByKind };
   } catch (error) {
     await engine.exit().catch(() => {});
     throw error;
   }
 }
 
-async function load({ model, system, max_tokens, noSchema: skipSchema, gpuFailedOn }) {
+// `systems`: {extract, match, write} system prompts, each warmed and kept
+// cached; `system`: the older single prompt, used when `systems` is missing.
+async function load({ model, system, systems, max_tokens, noSchema: skipSchema, gpuFailedOn }) {
   maxTokens = max_tokens || maxTokens;
   noSchema = !!skipSchema;
   if (current && current.url === model.url) return;
@@ -222,17 +257,18 @@ async function load({ model, system, max_tokens, noSchema: skipSchema, gpuFailed
       let failedNow = false;
       const reportStage = (note) => status({ state: "warming", key: model.key, note });
       let started;
+      const prompts = warmList(systems, system);
       if (wllama) await wllama.exit().catch(() => {});
       if (gpu) {
         try {
-          started = await startEngine(file, system, true, reportStage);
+          started = await startEngine(file, prompts, true, reportStage);
         } catch (e) {
           gpu = false;
           failedNow = true;
           gpuNote = `the GPU failed (${(e && e.message) || e}); Wilo tries it again after a Chrome update`;
         }
       }
-      if (!gpu) started = await startEngine(file, system, false, reportStage);
+      if (!gpu) started = await startEngine(file, prompts, false, reportStage);
       wllama = started.engine;
       current = { key: model.key, url: model.url };
       status({
@@ -240,6 +276,7 @@ async function load({ model, system, max_tokens, noSchema: skipSchema, gpuFailed
         key: model.key,
         loadMs: started.loadMs,
         warmMs: started.warmMs,
+        warmMsByKind: started.warmMsByKind,
         multithread: wllama.isMultithread(),
         gpu,
         gpuNote,
@@ -258,32 +295,39 @@ async function load({ model, system, max_tokens, noSchema: skipSchema, gpuFailed
   return loading;
 }
 
-async function generate({ messages, schema }) {
+// One model call. `kind` ("extract", "match" or "write") only labels the
+// call: the slot routing above keeps each kind's system prompt cached.
+// `schema`: the JSON format to force; null or missing for free text.
+// `max_tokens` defaults to the load-time value, `temperature` to 0.3.
+async function generate({ kind = null, messages, schema = null, max_tokens, temperature }) {
   if (loading) await loading;
   if (!current) throw new Error("model not loaded");
   const t0 = performance.now();
+  const replyTokens = max_tokens || maxTokens;
   // The pinned wllama release has no public tokenizer API. One UTF-8 byte
   // per token is a conservative bound for these byte-fallback tokenizers.
-  messages = await fitConversation(messages, async (text) => new TextEncoder().encode(text).length, 16384 - maxTokens - 1024);
+  messages = await fitConversation(messages, async (text) => new TextEncoder().encode(text).length, 16384 - replyTokens - 1024);
   const res = await wllama.createChatCompletion({
     messages,
-    max_tokens: maxTokens,
-    // Low but not zero: Wilo's wording varies a little between replies, while
-    // its decisions stay stable.
-    temperature: 0.3,
-    ...(noSchema ? {} : { response_format: { type: "json_schema", json_schema: { name: "wilo_reply", schema, strict: true } } }),
+    max_tokens: replyTokens,
+    // Low but not zero by default: Wilo's wording varies a little between
+    // replies, while its decisions stay stable.
+    temperature: typeof temperature === "number" ? temperature : 0.3,
+    ...(schema && !noSchema ? { response_format: { type: "json_schema", json_schema: { name: "wilo_reply", schema, strict: true } } } : {}),
   });
   const raw = res.choices[0].message.content || "";
   const ms = Math.round(performance.now() - t0);
-  return { raw, ms, timings: withFirstWord(res.timings, raw, ms), model: current.key };
+  return { raw, ms, timings: withFirstWord(res.timings, raw, ms, !schema), model: current.key, kind };
 }
 
 // When the user could start reading if the reply were shown as it's written:
 // the total time minus the time spent writing from the start of the
 // message's text onwards. An estimate: it assumes each character of the reply
-// takes the same time to write.
-function withFirstWord(timings, raw, ms) {
+// takes the same time to write. Free text (`plain`) is the message from its
+// first character, so that is about the time spent reading the prompt.
+function withFirstWord(timings, raw, ms, plain) {
   if (!timings) return null;
+  if (plain) return { ...timings, first_word_ms: Math.max(0, Math.round(ms - (timings.predicted_ms || 0))) };
   const start = raw.search(/"message"\s*:\s*"/);
   if (start < 0 || !raw.length) return timings;
   const textStart = raw.indexOf('"', raw.indexOf(":", start)) + 1;
