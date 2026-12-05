@@ -24,11 +24,10 @@ import sys
 import tempfile
 import time
 
-from check_extension import EXTENSION, Chrome, wait_for
+from check_extension import EXTENSION, Chrome, page_js, wait_for
 
 # Wilo's first screen: the onboarding offer the first time, the start form after.
-VISIBLE = ("[...document.querySelectorAll('[data-wilo-overlay]')]"
-           ".filter(e => e.style.display === 'block' && e.shadowRoot && (e.shadowRoot.getElementById('intent') || e.shadowRoot.getElementById('sure'))).length")
+VISIBLE = page_js("return host?.style.display === 'block' && !!(r?.getElementById('intent') || r?.getElementById('sure'));")
 
 
 def shown(chrome, page):

@@ -133,28 +133,14 @@ function status(fields) {
   chrome.runtime.sendMessage({ from: "offscreen", type: "model-status", engineId, ...fields }).catch(() => {});
 }
 
-// Chrome's major version, e.g. "144". A GPU that failed is tried again after
-// a browser update, since an update is often what fixes it.
-function browserVersion() {
-  const brand = navigator.userAgentData && navigator.userAgentData.brands.find((b) => /chrom/i.test(b.brand));
-  return brand ? brand.version : navigator.userAgent.match(/(?:Chrome|Firefox|Version)\/[\d.]+/)?.[0] || "";
-}
-
-// Whether to try the GPU, and why not, the same on every system: Mac,
-// Windows and Linux (Chrome offers WebGPU on more and more Linux computers).
-// Chrome can expose WebGPU (navigator.gpu) and still refuse to hand out a
-// GPU, e.g. after a graphics driver hiccup until Chrome restarts; wllama
-// then fails without returning, so we check ourselves first. Where Chrome
-// has no GPU to offer, asking makes it log "No available adapters" in the
-// extension's error list: harmless. `failedOn`: the Chrome version on which
-// loading on the GPU failed before, so we don't wait for it again.
-async function gpuCheck(failedOn) {
-  if (failedOn && failedOn === browserVersion()) {
-    return { gpu: false, note: "the GPU failed on this computer before; Wilo tries it again after a browser update" };
-  }
+// A browser can expose WebGPU without offering a device the runtime can use.
+async function gpuCheck() {
   if (!navigator.gpu) return { gpu: false, note: "this browser doesn't support WebGPU" };
   try {
     const adapter = await withTimeout(navigator.gpu.requestAdapter({ powerPreference: "high-performance" }), 5000, "WebGPU adapter check timed out");
+    if (adapter?.info?.isFallbackAdapter) {
+      return { gpu: false, note: "The browser offers only a software WebGPU adapter" };
+    }
     if (adapter && !adapter.features.has("shader-f16")) {
       return { gpu: false, note: "The browser’s WebGPU adapter does not expose shader-f16" };
     }
@@ -179,7 +165,16 @@ async function withTimeout(promise, ms, message) {
 async function startEngine(file, adapter, system, useGpu, reportStage) {
   let workerFailure;
   const workerFailed = new Promise((resolve) => { workerFailure = resolve; });
+  let webGpuWeights = false;
   const logger = Object.create(console);
+  // wllama forwards native INFO messages through logger.debug.
+  for (const level of ["debug", "log"]) {
+    logger[level] = (...args) => {
+      const buffer = typeof args[0] === "string" && args[0].match(/\bWebGPU\s+model buffer size\s*=\s*([\d.]+) MiB/);
+      if (buffer && Number(buffer[1]) > 0) webGpuWeights = true;
+      console[level](...args);
+    };
+  }
   logger.error = (...args) => {
     console.error(...args);
     if (args[0] instanceof Event && args[0].type === "error") {
@@ -189,18 +184,15 @@ async function startEngine(file, adapter, system, useGpu, reportStage) {
   const engine = new Wllama({ default: chrome.runtime.getURL("vendor/wllama.wasm") }, {
     suppressNativeLog: !useGpu, logger,
   });
-  if (engineId) {
-    engine.setCompat({
-      worker: chrome.runtime.getURL("vendor/compat/wllama.js"),
-      wasm: chrome.runtime.getURL("vendor/compat/wllama.wasm"),
-    }, "firefox_safari");
-  }
-  const deadline = performance.now() + 90000;
+  engine.setCompat({ wasm: chrome.runtime.getURL("vendor/compat/wllama.wasm") });
+  // Large GGUFs can take longer to read from the browser cache and upload.
+  const gpuStartupSeconds = file.size >= 2 * 1024 ** 3 ? 240 : 90;
+  const deadline = performance.now() + gpuStartupSeconds * 1000;
   const runStage = async (stage, run) => {
     reportStage(stage);
     const start = performance.now();
     const operation = Promise.race([run(), workerFailed.then((error) => { throw error; })]);
-    if (useGpu) await withTimeout(operation, Math.max(0, deadline - start), `${stage} exceeded the 90 s GPU startup limit`);
+    if (useGpu) await withTimeout(operation, Math.max(0, deadline - start), `${stage} exceeded the ${gpuStartupSeconds} s GPU startup limit`);
     else if (engineId) await withTimeout(operation, 120000, `${stage} timed out`);
     else await operation;
     return Math.round(performance.now() - start);
@@ -209,17 +201,15 @@ async function startEngine(file, adapter, system, useGpu, reportStage) {
   try {
     const loadMs = await runStage(`Loading model on the ${backend}`, () => engine.loadModel([file], {
       n_ctx: 16384, // rules, bounded conversation history, and live playback facts
-      ...(adapter ? {
-        wiloAdapterBlob: adapter,
-        lora_adapters: [{ path: "/models/wilo-adapter.gguf", scale: 1 }],
-      } : {}),
+      ...(adapter ? { lora_adapters: [{ blob: adapter, scale: 1 }] } : {}),
       reasoning: false, // Qwen and Gemma would otherwise "think" first: slower, and not what we trained
       // Limit the amount of prompt work in one WebGPU dispatch batch.
       ...(useGpu ? { n_batch: 128, n_ubatch: 128 } : { n_gpu_layers: 0 }),
     }));
-    // Verify inference with one token. Cache the full prompt on faster
-    // backends. Omitting it from CPU warm-up keeps single-threaded startup short.
-    const warmSystem = !useGpu && !engine.isMultithread() ? "You are Wilo." : system;
+    if (useGpu && !webGpuWeights) throw new Error("The runtime did not load any model weights on WebGPU");
+    // Verify inference with one token. Keep startup short in browsers where
+    // the extension model worker runs in single-threaded mode.
+    const warmSystem = engine.isMultithread() ? system : "You are Wilo.";
     const warmMs = await runStage(`Warming up the model on the ${backend}`, () => engine.createChatCompletion({
       messages: [
         { role: "system", content: warmSystem },
@@ -235,7 +225,7 @@ async function startEngine(file, adapter, system, useGpu, reportStage) {
   }
 }
 
-async function load({ model, system, max_tokens, noSchema: skipSchema, gpuFailedOn }) {
+async function load({ model, system, max_tokens, noSchema: skipSchema }) {
   maxTokens = max_tokens || maxTokens;
   noSchema = !!skipSchema;
   if (current?.url === model.url && current.key === model.key) return;
@@ -253,8 +243,7 @@ async function load({ model, system, max_tokens, noSchema: skipSchema, gpuFailed
         status({ state: "downloading", key: model.key, loaded, total, note }),
       );
       status({ state: "warming", key: model.key, note: "loading model from disk" });
-      let { gpu, note: gpuNote } = await gpuCheck(gpuFailedOn);
-      let failedNow = false;
+      let { gpu, note: gpuNote } = await gpuCheck();
       const reportStage = (note) => status({ state: "warming", key: model.key, note });
       let started;
       if (wllama) await wllama.exit().catch(() => {});
@@ -263,8 +252,7 @@ async function load({ model, system, max_tokens, noSchema: skipSchema, gpuFailed
           started = await startEngine(file, adapter, system, true, reportStage);
         } catch (e) {
           gpu = false;
-          failedNow = true;
-          gpuNote = `the GPU failed (${(e && e.message) || e}); Wilo tries it again after a browser update`;
+          gpuNote = `GPU startup failed: ${e?.message || e}`;
         }
       }
       if (!gpu) started = await startEngine(file, adapter, system, false, reportStage);
@@ -278,9 +266,6 @@ async function load({ model, system, max_tokens, noSchema: skipSchema, gpuFailed
         multithread: wllama.isMultithread(),
         gpu,
         gpuNote,
-        // For the background script to remember: skip the GPU next time on
-        // this Chrome version, or forget an old failure once it works.
-        ...(failedNow ? { gpuFailedOn: browserVersion() } : gpu ? { gpuWorks: true } : {}),
       });
     } catch (e) {
       current = null;

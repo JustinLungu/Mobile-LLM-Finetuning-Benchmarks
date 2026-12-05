@@ -21,6 +21,8 @@
   .pill { background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 4px 12px; font-size: 14px; font-weight: 600; }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 24px; margin-top: 22px; }
   h2 { font-size: 23px; margin: 0 0 14px; display: flex; align-items: center; gap: 10px; }
+  h3 { font-size: 18px; margin: 20px 0 6px; }
+  a { color: var(--accent); }
   .num { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 17px; flex: none; }
   ol, ul { margin: 0; padding-left: 22px; }
   li { margin: 6px 0; }
@@ -39,7 +41,8 @@
   .chip { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 15px; background: var(--bg); }
   .tip { background: var(--accent-soft); border-radius: 12px; padding: 12px 16px; margin-top: 14px; font-size: 16px; }
   .tip b { color: var(--accent); }
-  code { background: var(--accent-soft); padding: 1px 6px; border-radius: 6px; font-size: 0.92em; }
+  .model-button-label { display: inline-block; padding: 8px 12px; border-radius: 8px; background: #4338ca; color: #fff; font-weight: 700; }
+  code { background: var(--accent-soft); padding: 1px 6px; border-radius: 6px; font-size: 0.92em; overflow-wrap: anywhere; }
   footer { color: var(--muted); font-size: 15px; margin-top: 26px; text-align: center; }
 </style>
 </head>
@@ -48,14 +51,23 @@
   <header>
     <h1>Wilo 👋 tester guide</h1>
     <p>Wilo is a small companion that helps you use social media on purpose. It runs entirely on your computer. However, as a tester we ask that you kindly share your conversations with us by clicking <b>Send</b> at the end (step 4). This is the only time any data leaves your device.</p>
-    <div class="pills"><span class="pill">⏱ 5 min to set up</span><span class="pill">Google Chrome</span><span class="pill">8 GB RAM or more</span></div>
+    <div class="pills"><span class="pill">Windows and macOS</span><span class="pill">8 GB RAM or more</span></div>
   </header>
 
-  <section>
+  <section id="install">
     <h2><span class="num">1</span> Install</h2>
+    <p>On Windows, right-click the ZIP in File Explorer and choose <b>Extract All</b>. On macOS, double-click it in Finder. Keep the extracted folder somewhere permanent, such as Documents. <a href="#troubleshooting">Get help if setup stalls or Wilo won’t start.</a></p>
+    <h3>Chrome, Brave, Vivaldi or Opera</h3>
     <ol>
-      <li>Unzip <b>wilo-extension.zip</b> and keep the <b>wilo-extension</b> folder somewhere permanent (e.g. Documents).</li>
-      <li>In Chrome, go to <code>chrome://extensions</code>, turn on <b>Developer mode</b> ①, click <b>Load unpacked</b> ② and pick the <b>wilo-extension</b> folder.</li>
+      <li>Use the ZIP and extensions page for your browser.
+        <ul>
+          <li><b>Chrome</b> uses <b>wilo-extension.zip</b> and <code>chrome://extensions</code>.</li>
+          <li><b>Brave</b> uses <b>wilo-brave.zip</b> and <code>brave://extensions</code>.</li>
+          <li><b>Vivaldi</b> uses <b>wilo-extension.zip</b> and <code>vivaldi://extensions</code>. <a href="https://help.vivaldi.com/desktop/appearance-customization/extensions/">Vivaldi help</a></li>
+          <li><b>Opera</b> uses <b>wilo-extension.zip</b> and <code>opera://extensions</code>. <a href="https://help.opera.com/en/extensions/testing/">Opera help</a></li>
+        </ul>
+      </li>
+      <li>Turn on <b>Developer mode</b> ① and click <b>Load unpacked</b> ②. Opera may label it <b>Load Unpacked Extension</b>. Select the folder containing <code>manifest.json</code>. In <b>wilo-extension.zip</b>, this is the inner <b>wilo-extension</b> folder.</li>
     </ol>
     <figure>
       <div class="shot">
@@ -63,12 +75,25 @@
         <span class="ring" style="left: 85.5%; top: 6%; width: 14%; height: 40%;"><b>1</b></span>
         <span class="ring" style="left: 1.2%; top: 54%; width: 12.8%; height: 42%;"><b>2</b></span>
       </div>
+      <figcaption>Chrome’s extensions page</figcaption>
     </figure>
-    <ol start="3">
-      <li>Click the puzzle icon 🧩 in Chrome's toolbar and pin <b>Wilo</b>. Click it: the first time, Wilo downloads its brain (2 GB, a few minutes). Wait until it says <b>Wilo is ready</b>.</li>
+    <h3>Firefox 140 or newer</h3>
+    <ol>
+      <li>Extract <b>wilo-firefox.zip</b> and open <code>about:debugging#/runtime/this-firefox</code> in Firefox.</li>
+      <li>Click <b>Load Temporary Add-on</b> and select <code>manifest.json</code> from the extracted folder. Repeat this step after each Firefox restart. <a href="https://firefox-source-docs.mozilla.org/devtools-user/about_colon_debugging/">Firefox’s temporary add-on instructions</a></li>
+      <li><b>Before opening a test site, open the Wilo popup and click the purple button.</b> <span class="model-button-label">Open Wilo’s model tab</span> Leave the tab open while testing.</li>
     </ol>
+    <h3>Safari 26 or newer on macOS</h3>
+    <ol>
+      <li>Extract <b>wilo-safari.zip</b>. In <b>Safari → Settings → Advanced</b>, enable <b>Show features for web developers</b>.</li>
+      <li>In <b>Safari → Settings → Developer</b>, click <b>Add Temporary Extension</b>, respond to Safari’s prompt, and select the extracted folder containing <code>manifest.json</code>. In <b>Settings → Extensions</b>, turn on Wilo if needed. Add Wilo again after quitting Safari or after the temporary installation expires at 24 hours. <a href="https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension">Apple’s temporary extension instructions</a></li>
+      <li>Open the Wilo popup and click <b>Open Wilo’s model tab</b>. Leave the tab open while testing.</li>
+    </ol>
+    <h3>Start Wilo</h3>
+    <p>Open <b>Wilo</b> from your browser’s toolbar or Extensions menu. Allow access to the site you’re testing if your browser prompts.</p>
+    <p>The first download is about 2 GB with the default model. Wait until the Wilo popup says <b>Wilo is ready</b> before you start testing. Downloads can resume from saved progress.</p>
     <figure class="small"><img src="img/2-popup-ready.png" alt="Wilo's menu saying Wilo is ready" /></figure>
-    <div class="tip"><b>Got a new version from us?</b> Preferably send your conversations first (step 4), to be safe. Then unzip it, replace what's inside your <b>wilo-extension</b> folder with the new one's contents (same place), and click ↻ on the Wilo card in <code>chrome://extensions</code>. Your conversations and Wilo's brain are kept.</div>
+    <div class="tip"><b>Got a new version from us?</b> Save a copy of your conversations first using <b>For the study</b> → <b>Save a copy on this computer</b>. Extract the new ZIP for your browser, replace the files in your existing Wilo folder, and <a href="#reload">reload Wilo</a>.</div>
   </section>
 
   <section>
@@ -119,7 +144,19 @@
     </div>
   </section>
 
-  <footer>Something odd? Go to <code>chrome://extensions</code>, click ↻ on the Wilo card, and send us a screenshot. Thank you for testing! 💜</footer>
+  <section id="troubleshooting">
+    <h2>Troubleshooting</h2>
+    <ul>
+      <li><b>The browser can’t find the manifest.</b> Extract the ZIP first. Firefox takes the <code>manifest.json</code> file itself. In the other browsers, select the folder that contains it.</li>
+      <li id="reload"><b>Wilo is missing or the social site shows no Wilo screen.</b> Find Wilo on your browser’s extensions page and use <b>Reload</b> if available. If a temporary installation disappeared, repeat the <a href="#install">Firefox or Safari installation steps</a>. In those browsers, click <b>Open Wilo’s model tab</b> in the popup. Refresh the social site and check Wilo’s site access if the screen still doesn’t appear.</li>
+      <li><b>The download stalls or says storage is full.</b> Check your connection and free disk space, then give the automatic retry a chance. If the error persists, reload Wilo to resume from saved progress. In Firefox or Safari, click <b>Open Wilo’s model tab</b> again if you closed it.</li>
+      <li><b>The popup says “Almost ready”.</b> Wilo is loading the model after the download. GPU startup can take up to four minutes with larger models. Keep the browser open and return to the popup for the current status.</li>
+      <li><b>The popup says “on the CPU”.</b> You can keep testing, though replies may take longer. The popup shows why Wilo switched to the CPU. If you expected GPU use, update your browser and graphics driver. In Chrome, Brave, Vivaldi, or Opera, check that graphics acceleration is enabled in Settings and restart. In Firefox or Safari, load Wilo again after restarting. <a href="https://developer.chrome.com/docs/web-platform/webgpu/troubleshooting-tips">Chrome’s WebGPU troubleshooting</a></li>
+    </ul>
+    <p>If you’re still stuck, send the study team your browser name and version, which model you selected, and the status text or error shown in Wilo. A screenshot of the popup helps.</p>
+  </section>
+
+  <footer>Thank you for testing! 💜</footer>
 </main>
 </body>
 </html>

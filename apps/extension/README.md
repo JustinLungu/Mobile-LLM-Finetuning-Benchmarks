@@ -2,16 +2,24 @@
 
 The Wilo prototype: a browser extension that asks what you're opening Instagram (or YouTube, TikTok, X, Reddit, Facebook) for and for how long. When time is up, you can ask Wilo for more. Wilo's replies come from a small language model that runs **on your computer, inside your browser**, not on a server. Conversations stay on the computer. The final app will be fully local; this test version adds one exception, the **Send my conversations** button, which uploads the tester's conversations to the team, only when clicked.
 
-## For testers: install Wilo
+## Install Wilo on Windows or macOS
 
-You get a file called `wilo-extension.zip`. Use **Google Chrome** (Edge and Brave should work too), with 8 GB of RAM or more and good Wi-Fi for the first start.
+Use a desktop browser with 8 GB of RAM or more and a stable connection for the first download. On Windows, right-click the ZIP and choose **Extract All**. On macOS, double-click it in Finder. Keep the extracted folder somewhere permanent. Each ZIP includes **Wilo tester guide.html** with pictures.
 
-1. Unzip it. You get a folder `wilo-extension`. Keep it somewhere permanent (e.g. Documents): Chrome loads Wilo from this folder every time.
-2. In Chrome, open `chrome://extensions`.
-3. Turn on **Developer mode** (top right).
-4. Click **Load unpacked** and pick the `wilo-extension` folder.
-5. Click the puzzle icon in the toolbar and pin **Wilo**. Click it: the first time, Wilo downloads its model (2 GB). This takes a few minutes. If you close Chrome, it continues where it stopped. Wait for **✅ Wilo is ready**.
-6. Open instagram.com (or YouTube, TikTok, X, Reddit, Facebook) and use it as usual.
+| Browser | ZIP | Install |
+|---|---|---|
+| Chrome | `wilo-extension.zip` | Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the inner `wilo-extension` folder containing `manifest.json`. |
+| Brave | `wilo-brave.zip` | Open `brave://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the folder containing `manifest.json`. |
+| Vivaldi | `wilo-extension.zip` | Open `vivaldi://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the inner `wilo-extension` folder. [Vivaldi help](https://help.vivaldi.com/desktop/appearance-customization/extensions/) |
+| Opera | `wilo-extension.zip` | Open `opera://extensions`, turn on **Developer mode**, click **Load Unpacked Extension**, and select the inner `wilo-extension` folder. [Opera help](https://help.opera.com/en/extensions/testing/) |
+| Firefox 140 or newer | `wilo-firefox.zip` | Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select the extracted `manifest.json` file. Repeat after each Firefox restart. [Firefox’s temporary add-on instructions](https://firefox-source-docs.mozilla.org/devtools-user/about_colon_debugging/) |
+| Safari 26 or newer on macOS | `wilo-safari.zip` | In **Safari → Settings → Advanced**, enable **Show features for web developers**. Under **Developer**, click **Add Temporary Extension**, respond to Safari’s prompt, and select the extracted folder containing `manifest.json`. Enable Wilo in **Settings → Extensions** if needed. Add it again after quitting Safari or after 24 hours. [Apple’s temporary extension instructions](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension) |
+
+Open Wilo from your browser’s toolbar or Extensions menu.
+
+**Firefox and Safari setup step. Click the purple Open Wilo’s model tab button and leave the tab open while testing.**
+
+The default model takes about 2 GB to download and can resume from saved progress. Wait for **✅ Wilo is ready**, then open a supported site and grant Wilo access if the browser prompts.
 
 **What happens:**
 - **When you open one of these sites,** Wilo asks what you're there for and for how long, then takes a quick look at your plan: it may say OK, suggest less time, or ask you something. The first time, it offers 4 quick questions to get to know you; you can skip them.
@@ -26,24 +34,34 @@ You get a file called `wilo-extension.zip`. Use **Google Chrome** (Edge and Brav
 
 **Sending us your results:** your conversations are saved on your computer as you go; nothing leaves it until you send them. **Comments are welcome:** anytime, click the Wilo icon → **For the study**, write anything you'd like to tell us (a bug, what you liked or didn't) and click **Add comment**. Add as many as you like; each is saved with its date and can't be edited afterwards (just add another one). Text you typed but didn't add yet is added when you click Send. At the end of the study (or whenever you want, or we ask), click the Wilo icon → **For the study** → **Send my conversations to the Wilo team**. They go straight to the team's private SWITCHdrive folder; there's nothing else to do. If sending fails, Wilo saves a file to your Downloads folder instead: please email it to us. What's sent: what you told Wilo and what it answered, your ratings, your comments, your answers to its questions and free-time settings, and when you used which site, for how long and how you left it (closed the tab or window, went to another site, or quit Chrome; never which site you went to), plus Wilo's version, which model answered and how long it took, with a random study ID instead of your name. The export also includes observed video metadata, such as titles, channels, URLs, playback timing and video-opening history. Wilo reads this locally from visible players and collects no video footage, audio, comments or page descriptions. To read the data first, click **Save a copy on this computer**. **Delete my conversations** deletes them from your computer, including what you said in a conversation still open (the session itself goes on); to have what you already sent deleted, email us with your study ID (shown under the Send button).
 
-**What Wilo can access** (shown in Chrome as its permissions): the six sites above, to show its screen and read visible-player metadata; Hugging Face, to download its model; and `drive.switch.ch`, used only when you click Send. It stores your conversations, settings and its model inside Chrome on your computer.
+**What Wilo can access** (shown in your browser’s extension permissions): the six sites above, to show its screen and read visible-player metadata; Hugging Face, to download its model; and `drive.switch.ch`, used only when you click Send. It stores your conversations, settings and its model in your browser on your computer.
 
-**Updating to a new version:** first send your conversations (see above), to be safe. Then unzip the new file and replace the contents of your existing `wilo-extension` folder with the new `wilo-extension` folder's contents, keeping the folder in the same place. In `chrome://extensions`, click the reload icon on the Wilo card. Your conversations and the downloaded model are kept.
+**Updating to a new version.** Save a copy of your conversations under **For the study** first. Extract the new ZIP for your browser, replace the files in your existing Wilo folder, then reload Wilo using the steps below.
 
-**If something goes wrong:** open `chrome://extensions`, click the reload icon on the Wilo card, and tell us what happened (a screenshot helps).
+### Troubleshooting
 
-## Firefox and Safari desktop
+- **The browser can’t find the manifest.** Extract the ZIP first. Select the `manifest.json` file in Firefox or the folder containing it in the other browsers.
+- **Wilo is missing or a site shows no Wilo screen.** Find Wilo on your browser’s extensions page and use **Reload** if available. Repeat the Firefox or Safari installation steps if the temporary installation disappeared. In those browsers, click **Open Wilo’s model tab** again. Refresh the site and check Wilo’s site access.
+- **The download stalls or reports a storage error.** Check your connection and free disk space. Wilo retries automatically. If the error persists, reload the extension to resume, and reopen the model tab in Firefox or Safari if it closed.
+- **Wilo says “Almost ready”.** The model is loading after the download. Give larger models up to four minutes for GPU startup and leave the model tab open if your browser uses one.
+- **Wilo says “on the CPU”.** The popup shows why Wilo switched to the CPU. Testing can continue, with slower replies. If you expected GPU use, update your browser and graphics driver. In Chrome, Brave, Vivaldi, or Opera, check that graphics acceleration is enabled in Settings and restart. In Firefox or Safari, load Wilo again after restarting. [Chrome’s WebGPU troubleshooting](https://developer.chrome.com/docs/web-platform/webgpu/troubleshooting-tips)
 
-Build the browser-specific folders and ZIPs from the repository root.
+If the issue persists, send the study team the browser name and version, the model name, and the exact popup error or a screenshot.
 
-```bash
+## Build for Chrome, Brave, Firefox, and Safari
+
+With uv installed, run this from the `Mobile-LLM-Finetuning-Benchmarks` repository root. The same command works in Windows PowerShell.
+
+```text
 uv run apps/extension/setup.py --browser all --zip
 ```
 
+- **Chrome on Windows.** Unzip `apps/extension/dist/wilo-extension.zip`, open `chrome://extensions`, turn on **Developer mode**, and use **Load unpacked** on the extracted `wilo-extension` folder.
+- **Brave on Windows.** Open `brave://extensions`, turn on **Developer mode**, and use **Load unpacked** on `apps/extension/dist/wilo-brave`. If you received `wilo-brave.zip`, extract it first and select the folder containing `manifest.json`.
 - **Firefox 140 or newer.** Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `apps/extension/dist/wilo-firefox/manifest.json`. Allow access to the watched sites if Firefox prompts. A temporary add-on needs to be loaded again after a browser restart.
 - **Safari 26 or newer on macOS.** Enable features for web developers in Safari settings. In **Safari → Settings → Developer → Add Temporary Extension**, select `apps/extension/dist/wilo-safari` or its ZIP. Allow Wilo to run on the sites you want it to watch. To package a macOS host app for distribution, run `xcrun safari-web-extension-packager apps/extension/dist/wilo-safari` on a Mac with Xcode. Older Xcode versions call the tool `safari-web-extension-converter`.
 
-Firefox and Safari use a regular **Wilo’s local model** tab for on-device inference. It opens when you first visit a watched site. Keep it open while using Wilo, or reopen it with **Open model tab** in the popup. The browser can use the GPU when it exposes a suitable WebGPU adapter, with CPU inference as a fallback. The model cache uses IndexedDB on Safari and browser-private files on Firefox and Chrome.
+Firefox and Safari use a regular **Wilo’s local model** tab for on-device inference. Open it using **Open Wilo’s model tab** in the popup and leave it open while testing. The browser can use the GPU when it exposes a suitable WebGPU adapter, with CPU inference as a fallback. The model cache uses IndexedDB on Safari and browser-private files on Firefox and Chrome.
 
 The browser ZIPs are for local testing. Firefox distribution requires add-on signing. On Safari versions without the temporary installer, use Apple’s Safari Web Extension packager from Xcode. Safari runtime validation requires access to a Mac. These builds target desktop browsers.
 
@@ -123,4 +141,4 @@ You can read the note in the popup under **Advanced**.
 | Gemma 4 E2B | 3.11 GB | declined, declined ✓ | 17–29 s |
 | Qwen 3.5 4B | 2.74 GB | offered 3, then 2, then 1 min; clearest messages, but never said no | 24–54 s |
 
-Wilo uses the GPU (WebGPU) when Chrome offers one, which is much faster, the same way on Mac, Windows and Linux (Chrome offers WebGPU on more and more Linux computers: Intel Gen12+ graphics, and recent NVIDIA drivers on Wayland). It tries the GPU for up to 90 s and switches to the CPU if that fails. A failure is remembered, so the next starts go straight to the CPU, until Chrome is updated. The popup shows where Wilo runs and why. To try the GPU again before an update, run `chrome.storage.local.remove("gpuFailedOn").then(() => wilo.restartModel())` in the service worker console. Where Chrome has no GPU to offer, `chrome://extensions` may list a harmless "No available adapters" warning.
+Each model, including packaged LoRA variants, tries WebGPU at startup when the browser offers a hardware adapter with `shader-f16`. wllama can split work between the GPU and CPU when the model exceeds the GPU's memory. Wilo reports GPU use after the runtime confirms that it placed model weights on WebGPU and completes warm-up. GPU startup has a 90-second limit, with up to four minutes for model files of 2 GiB or larger. If WebGPU is unavailable or startup fails, Wilo uses the CPU and shows the reason in the popup. Switching models or restarting the extension gives WebGPU another try. For benchmark comparisons, check the popup after every model change to confirm which backend ran.

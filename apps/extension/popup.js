@@ -73,15 +73,16 @@ async function showLogCount() {
 }
 
 async function init() {
+  if (!chrome.runtime.getManifest().permissions.includes("offscreen")) {
+    $("model-tab-action").hidden = false;
+    $("open-model-tab").onclick = () => chrome.runtime.sendMessage({ type: "show-model-tab" });
+  }
+
   const s = await settings();
   for (const m of CONFIG.models) $("model").add(new Option(`${m.name} (${gb(m.sizeBytes)})`, m.key));
   $("model").value = s.modelKey;
   $("custom-url").value = s.customModelUrl;
 
-  if (!chrome.runtime.getManifest().permissions.includes("offscreen")) {
-    $("open-model-tab").hidden = false;
-    $("open-model-tab").onclick = () => chrome.runtime.sendMessage({ type: "show-model-tab" });
-  }
   const { model, sessions } = await chrome.storage.session.get(["model", "sessions"]);
   showModel(model);
   showSessions(sessions);

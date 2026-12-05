@@ -85,11 +85,15 @@
 
   // --- Overlay ---------------------------------------------------------------
 
-  const host = document.createElement("div");
+  // Page shortcut handlers can cancel typing before a key reaches the shadow
+  // root. Give the overlay its own document to isolate keyboard events.
+  const host = document.createElement("iframe");
+  const overlay = document.createElement("div");
+  host.title = "Wilo";
   host.dataset.wiloOverlay = "";
-  host.style.cssText = "all: initial; position: fixed; inset: 0; z-index: 2147483647; display: none;";
+  host.style.cssText = "all: initial; position: fixed; inset: 0; z-index: 2147483647; display: none; width: 100%; height: 100%; border: 0; backdrop-filter: blur(6px);";
   // Open (not closed) so dev/check_extension.py can click through it.
-  const root = host.attachShadow({ mode: "open" });
+  const root = overlay.attachShadow({ mode: "open" });
   root.innerHTML = `
     <style>
       :host { all: initial; }
@@ -115,7 +119,7 @@
       }
       .backdrop {
         position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-        background: var(--shade); backdrop-filter: blur(6px);
+        background: var(--shade);
         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text);
       }
       .card {
@@ -189,13 +193,10 @@
     <div class="backdrop"><div class="card" id="card"></div></div>`;
   const card = root.getElementById("card");
 
-  // Keys typed in Wilo's boxes must not reach the site (YouTube's "k" pauses, etc.).
-  for (const type of ["keydown", "keyup", "keypress"]) {
-    host.addEventListener(type, (e) => e.stopPropagation());
-  }
-
   function mount() {
-    if (!host.isConnected) document.documentElement.appendChild(host);
+    if (host.isConnected) return;
+    document.documentElement.appendChild(host);
+    host.contentDocument.body.appendChild(overlay);
   }
 
   // Stop this copy for good: remove its overlay, timers and reactions.
