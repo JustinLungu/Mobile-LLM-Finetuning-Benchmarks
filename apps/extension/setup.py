@@ -107,20 +107,20 @@ def write_config() -> None:
         })
     for model in list(models):
         key = model["key"]
-        if (HERE / "generated" / "adapters" / f"{key}.gguf").is_file():
+        adapter = registry[key].get("wilo_adapter")
+        if adapter:
             models.append({
                 **model,
                 "key": f"{key}-wilo-lora",
                 "name": f"{model['name']} · Wilo fine-tuned",
-                "adapter": f"generated/adapters/{key}.gguf",
+                "adapter": f"https://huggingface.co/{adapter['repo']}/resolve/{adapter['revision']}/{adapter['file']}",
             })
     config = {
         "rules": spec["rules"],
         "memoryHeader": spec["memory_header"],
         "maxTokens": spec["max_tokens"],
         "models": models,
-        # Best judgment of the base models in our browser tests (README).
-        "defaultModel": "llama3.2-3b",
+        "defaultModel": "qwen3.5-2b-wilo-lora",
         # Where "Send my conversations" uploads to (None: it saves a file instead).
         "upload": upload_target(),
     }

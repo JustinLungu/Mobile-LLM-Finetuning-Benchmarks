@@ -235,7 +235,9 @@ async function load({ model, system, max_tokens, noSchema: skipSchema }) {
       status({ state: "checking-cache", key: model.key });
       let adapter;
       if (model.adapter) {
-        const response = await fetch(chrome.runtime.getURL(model.adapter));
+        status({ state: "warming", key: model.key, note: "downloading fine-tuned adapter" });
+        const adapterUrl = model.adapter.startsWith("https://") ? model.adapter : chrome.runtime.getURL(model.adapter);
+        const response = await fetch(adapterUrl);
         if (!response.ok) throw new Error(`Could not load Wilo’s adapter (HTTP ${response.status})`);
         adapter = await response.blob();
       }

@@ -8,6 +8,11 @@
 
 models:
   qwen3.5-2b:
+    wilo_adapter:
+      repo: yGifoom/Qwen3.5-2B-Wilo-500-GGUF-LoRA
+      revision: 3772f4214f4156046f11f6027978a4b470dc722d
+      file: wilo-500-lora.gguf
+
     display_name: Qwen 3.5 2B
 
     # Original weights, published by the model's authors. Used for fine-tuning.
@@ -50,6 +55,11 @@ models:
       Requires a recent llama.cpp build that supports the qwen3_5 architecture.
 
   llama3.2-3b:
+    wilo_adapter:
+      repo: yGifoom/Llama-3.2-3B-Wilo-500-GGUF-LoRA
+      revision: a01fefb66cc00e29d11f03b0fed1759b9e0e983c
+      file: wilo-500-lora.gguf
+
     display_name: Llama 3.2 3B Instruct
 
     original:
@@ -115,6 +125,11 @@ models:
       ~2.19 GB). Uses a 512-token sliding window in most layers.
 
   qwen3.5-4b:
+    wilo_adapter:
+      repo: yGifoom/Qwen3.5-4B-Wilo-500-GGUF-LoRA
+      revision: 16d8ae0211407c2eecf12a399288ea000872b65b
+      file: wilo-500-lora.gguf
+
     display_name: Qwen 3.5 4B
 
     original:
