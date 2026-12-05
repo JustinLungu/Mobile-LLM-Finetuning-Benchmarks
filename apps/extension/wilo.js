@@ -11,6 +11,7 @@ export const SITES = {
   "x.com": "X",
   "www.reddit.com": "Reddit",
   "www.facebook.com": "Facebook",
+  "www.linkedin.com": "LinkedIn",
 };
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

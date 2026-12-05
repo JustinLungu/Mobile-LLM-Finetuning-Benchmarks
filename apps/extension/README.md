@@ -1,6 +1,6 @@
 # Wilo Chrome extension
 
-The Wilo prototype: a Chrome extension that asks what you're opening Instagram (or YouTube, TikTok, X, Reddit, Facebook) for and for how long. When time is up, you can ask Wilo for more. Wilo's replies come from a small language model that runs **on your computer, inside Chrome**, not on a server. Conversations stay on the computer. The final app will be fully local; this test version adds one exception, the **Send my conversations** button, which uploads the tester's conversations to the team, only when clicked.
+The Wilo prototype: a Chrome extension that asks what you're opening Instagram (or YouTube, TikTok, X, Reddit, Facebook, LinkedIn) for and for how long. When time is up, you can ask Wilo for more. Wilo's replies come from a small language model that runs **on your computer, inside Chrome**, not on a server. Conversations stay on the computer. The final app will be fully local; this test version adds one exception, the **Send my conversations** button, which uploads the tester's conversations to the team, only when clicked.
 
 ## For testers: install Wilo
 
@@ -11,7 +11,7 @@ You get a file called `wilo-extension.zip`. Use **Google Chrome** (Edge and Brav
 3. Turn on **Developer mode** (top right).
 4. Click **Load unpacked** and pick the `wilo-extension` folder.
 5. Click the puzzle icon in the toolbar and pin **Wilo**. Click it: the first time, Wilo downloads its model (2 GB). This takes a few minutes. If you close Chrome, it continues where it stopped. Wait for **✅ Wilo is ready**.
-6. Open instagram.com (or YouTube, TikTok, X, Reddit, Facebook) and use it as usual.
+6. Open instagram.com (or YouTube, TikTok, X, Reddit, Facebook, LinkedIn) and use it as usual.
 
 **What happens:**
 - **When you open one of these sites,** Wilo asks what you're there for and for how long, then takes a quick look at your plan: it may say OK, suggest less time, or ask you something. The first time, it offers 4 quick questions to get to know you; you can skip them.
@@ -26,7 +26,7 @@ You get a file called `wilo-extension.zip`. Use **Google Chrome** (Edge and Brav
 
 **Sending us your results:** your conversations are saved on your computer as you go; nothing leaves it until you send them. **Comments are welcome:** anytime, click the Wilo icon → **For the study**, write anything you'd like to tell us (a bug, what you liked or didn't) and click **Add comment**. Add as many as you like; each is saved with its date and can't be edited afterwards (just add another one). Text you typed but didn't add yet is added when you click Send. At the end of the study (or whenever you want, or we ask), click the Wilo icon → **For the study** → **Send my conversations to the Wilo team**. They go straight to the team's private SWITCHdrive folder; there's nothing else to do. If sending fails, Wilo saves a file to your Downloads folder instead: please email it to us. What's sent: what you told Wilo and what it answered, your ratings, your comments, your answers to its questions and free-time settings, and when you used which site, for how long and how you left it (closed the tab or window, went to another site, or quit Chrome; never which site you went to), plus Wilo's version, which model answered and how long it took, with a random study ID instead of your name. The export also includes observed video metadata, such as titles, channels, URLs, playback timing and video-opening history. Wilo reads this locally from visible players and collects no video footage, audio, comments or page descriptions. To read the data first, click **Save a copy on this computer**. **Delete my conversations** deletes them from your computer, including what you said in a conversation still open (the session itself goes on); to have what you already sent deleted, email us with your study ID (shown under the Send button).
 
-**What Wilo can access** (shown in Chrome as its permissions): the six sites above, to show its screen and read visible-player metadata; Hugging Face, to download its model; and `drive.switch.ch`, used only when you click Send. It stores your conversations, settings and its model inside Chrome on your computer.
+**What Wilo can access** (shown in Chrome as its permissions): the seven sites above, to show its screen and read visible-player metadata; Hugging Face, to download its model; and `drive.switch.ch`, used only when you click Send. It stores your conversations, settings and its model inside Chrome on your computer.
 
 **Updating to a new version:** first send your conversations (see above), to be safe. Then unzip the new file and replace the contents of your existing `wilo-extension` folder with the new `wilo-extension` folder's contents, keeping the folder in the same place. In `chrome://extensions`, click the reload icon on the Wilo card. Your conversations and the downloaded model are kept.
 
