@@ -25,7 +25,7 @@
   document.documentElement.dataset.wiloCopy = copyId;
   const newest = () => document.documentElement.dataset.wiloCopy === copyId;
 
-  const site = location.hostname;
+  const site = location.hostname === "linkedin.com" ? "www.linkedin.com" : location.hostname;
   const CHECK_IN_MS = 30 * 1000; // tells the background script this tab is still open
   const DECLINE_WAIT_S = 10; // wait before asking again grows by this much per decline
 
@@ -229,7 +229,7 @@
   document.addEventListener("play", () => { if (mode && !disposed) pauseMedia(); }, true);
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const appName = () => (session && session.app) || { "www.instagram.com": "Instagram", "www.youtube.com": "YouTube", "www.tiktok.com": "TikTok", "x.com": "X", "www.reddit.com": "Reddit", "www.facebook.com": "Facebook" }[site] || site;
+  const appName = () => (session && session.app) || { "www.instagram.com": "Instagram", "www.youtube.com": "YouTube", "www.tiktok.com": "TikTok", "x.com": "X", "www.reddit.com": "Reddit", "www.facebook.com": "Facebook", "www.linkedin.com": "LinkedIn" }[site] || site;
 
   // --- Start: declare an intent and a time ----------------------------------
 

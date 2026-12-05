@@ -7,7 +7,7 @@
 //   storage.local    settings (model, memory note), the log, and a copy of
 //                    the open sessions (openState). Kept.
 
-import { cleanVideo, observeVideo, videoText } from "./video-context.js";
+import { canonicalHost, cleanVideo, observeVideo, videoText } from "./video-context.js";
 import { conversationHistory } from "./conversation.js";
 import { CONFIG } from "./generated/config.js";
 import { PLAN_SCHEMA, REPLY_SCHEMA, SITES, capPlan, capReply, modelByKey, planText, situationText, systemPrompt } from "./wilo.js";
@@ -513,7 +513,7 @@ const goneAlarm = (site) => GONE_ALARM + site;
 
 function hostOf(url) {
   try {
-    return new URL(url).hostname;
+    return canonicalHost(new URL(url).hostname);
   } catch {
     return null; // no URL: Chrome hides it on sites Wilo has no access to
   }
@@ -1199,7 +1199,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sender.url?.split("#")[0] !== modelPage ||
           (modelHost.tabId != null && sender.tab?.id != null && sender.tab.id !== modelHost.tabId)) return {};
     }
-    const fromPage = sender.tab && sender.url && new URL(sender.url).hostname === msg.site && SITES[msg.site];
+    const fromPage = sender.tab && sender.url && hostOf(sender.url) === msg.site && SITES[msg.site];
     const observed = fromPage && Object.hasOwn(msg, "video") && msg.video !== undefined;
     if (observed) await serial(() => updateSession(msg.site, (s) => s && observeVideo(s, msg.video, msg.site, sender.tab.id)));
     const result = await handler(msg, sender);
