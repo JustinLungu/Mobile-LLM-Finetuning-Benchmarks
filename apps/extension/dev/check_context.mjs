@@ -21,7 +21,9 @@ const context = vm.createContext({
       async set(value) { Object.assign(storage[area], structuredClone(value)); },
       async remove(key) { delete storage[area][key]; },
     }])),
+    offscreen: {},
     runtime: {
+      getURL: (path) => `chrome-extension://wilo-test/${path}`,
       onMessage: { addListener(fn) { listener = fn; } },
       onStartup: { addListener() {} }, onInstalled: { addListener() {} },
       getManifest: () => ({ version: 'test', content_scripts: [{ matches: [], js: [] }] }),

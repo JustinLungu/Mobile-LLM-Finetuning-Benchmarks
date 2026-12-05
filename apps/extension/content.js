@@ -3,6 +3,7 @@
 // Everything Wilo decides happens in the background script.
 
 (() => {
+  const chrome = globalThis.browser ?? globalThis.chrome;
   if (window.top !== window) return; // never inside frames
 
   // After the extension is reloaded or updated, scripts already running in open
@@ -738,7 +739,7 @@
   // background.js dropped it. Show the site as it is now instead.
   async function catchUp() {
     talking = false;
-    const res = await send("status");
+    const res = await send("status", { prepareModel: true });
     if (!res) return;
     session = res.session;
     if (session) {
@@ -770,7 +771,7 @@
   }
 
   async function check() {
-    const res = await send("status");
+    const res = await send("status", { prepareModel: true });
     if (!res) return; // no answer: extension reloaded, this old script is disconnected
     session = res.session;
     if (!session) {
@@ -785,16 +786,8 @@
     schedule();
   }
 
-  // background.js asks this before adding Wilo to an open tab, so a tab never
-  // gets two copies.
-  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-    if (msg && msg.type === "wilo-ping" && !disposed && newest()) reply({ alive: true });
-  });
-
-  // Another tab started, extended or ended this site's session.
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (disposed || area !== "session" || !changes.sessions) return;
-    const next = (changes.sessions.newValue || {})[site] || null;
+  function applySession(next) {
+    if (disposed || !newest()) return;
     const had = !!session;
     session = next;
     if (talking) return;
@@ -804,6 +797,19 @@
     }
     if (mode === "start") hide();
     if (mode !== "timeup" || session.endsAt > Date.now()) schedule();
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg?.type === "wilo-ping" && !disposed && newest()) reply({ alive: true });
+    if (msg?.type === "wilo-session" && msg.site === site) applySession(msg.session);
+  });
+
+  // Chromium exposes session storage to the content script. Other browsers
+  // receive the same updates from the background script.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "session" && changes.sessions) {
+      applySession((changes.sessions.newValue || {})[site] || null);
+    }
   });
 
   checkIn = setInterval(() => {

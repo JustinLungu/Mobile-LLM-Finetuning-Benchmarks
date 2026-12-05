@@ -13,12 +13,18 @@ import { CONFIG } from "./generated/config.js";
 import { PLAN_SCHEMA, REPLY_SCHEMA, SITES, capPlan, capReply, modelByKey, planText, situationText, systemPrompt } from "./wilo.js";
 import { ONBOARDING, cleanRule, freeWindowNow, memoryNote, nextQuestion, recentSessions, recordAnswer } from "./memory.js";
 
+const chrome = globalThis.browser ?? globalThis.chrome;
+
 // A session ends when no tab of the site has been open for this long.
 const GONE_AFTER_MS = 2 * 60 * 1000;
 const LOG_LIMIT = 5000;
 
 // Content scripts read sessions directly to notice changes from other tabs.
-chrome.storage.session.setAccessLevel({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" });
+const modelInTab = !chrome.offscreen;
+const modelPage = chrome.runtime.getURL("offscreen.html");
+if (!modelInTab) {
+  chrome.storage.session.setAccessLevel({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" });
+}
 
 // --- Storage helpers -------------------------------------------------------
 
@@ -53,10 +59,17 @@ async function currentNote() {
 // queued tab events, and may not run at all when Chrome is quitting.
 // Not copied until boot() has settled the old copy ("booted"), so an early
 // write can't overwrite what is still to be settled.
-async function saveOpen(values) {
+async function saveOpen(values, changedSite) {
   await chrome.storage.session.set(values);
   const { booted, ...open } = await chrome.storage.session.get(["sessions", "plans", "tabSites", "tabSeen", "booted"]);
   if (booted) await chrome.storage.local.set({ openState: open });
+  if (modelInTab && changedSite !== null && Object.hasOwn(values, "sessions")) {
+    for (const [id, site] of Object.entries(open.tabSites || {})) {
+      if (site && (changedSite === undefined || site === changedSite)) chrome.tabs.sendMessage(Number(id), {
+        type: "wilo-session", site, session: open.sessions?.[site] || null,
+      }).catch(() => {});
+    }
+  }
 }
 
 async function getSessions() {
@@ -73,10 +86,14 @@ function updateSession(site, change) {
 
 async function writeSession(site, change) {
   const sessions = await getSessions();
-  sessions[site] = change(sessions[site]);
-  if (!sessions[site]) delete sessions[site];
-  await saveOpen({ sessions });
-  return sessions[site];
+  const previous = sessions[site];
+  const next = change(previous);
+  if (next) sessions[site] = next;
+  else delete sessions[site];
+  const visibleChange = previous?.id !== next?.id || previous?.endsAt !== next?.endsAt ||
+    previous?.turns !== next?.turns || previous?.declines !== next?.declines;
+  await saveOpen({ sessions }, visibleChange ? site : null);
+  return next;
 }
 
 // Every write of the log reads it then writes it back, so writes run one at a
@@ -108,13 +125,40 @@ function appendLog(entry) {
 
 let creating = null;
 
-async function ensureOffscreen() {
-  const existing = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
-  if (existing.length) return;
-  creating ??= chrome.offscreen
-    .createDocument({ url: "offscreen.html", reasons: ["WORKERS"], justification: "Runs Wilo's language model on this computer" })
-    .finally(() => (creating = null));
-  await creating;
+async function sendToModel(message) {
+  const { modelHost } = modelInTab ? await chrome.storage.session.get("modelHost") : {};
+  if (modelInTab && !modelHost) throw new Error("Wilo’s model tab is closed");
+  return chrome.runtime.sendMessage({
+    target: "offscreen", ...message, ...(modelHost ? { engineId: modelHost.engineId } : {}),
+  });
+}
+
+async function ensureModel() {
+  if (creating) return creating;
+  creating = (async () => {
+    if (!modelInTab) {
+      const existing = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+      if (!existing.length) await chrome.offscreen.createDocument({
+        url: "offscreen.html", reasons: ["WORKERS"], justification: "Runs Wilo's language model on this computer",
+      });
+      return;
+    }
+    const { modelHost } = await chrome.storage.session.get("modelHost");
+    if (modelHost) {
+      const tab = await chrome.tabs.get(modelHost.tabId).catch(() => null);
+      if (tab?.status === "loading" || (tab && await sendToModel({ type: "ping" }).catch(() => false))) return;
+    }
+    const engineId = crypto.randomUUID();
+    await chrome.storage.session.set({ modelHost: { engineId }, model: { state: "starting" } });
+    try {
+      const tab = await chrome.tabs.create({ url: modelPage + "#" + engineId, active: false });
+      await chrome.storage.session.set({ modelHost: { engineId, tabId: tab.id } });
+    } catch (error) {
+      await chrome.storage.session.remove("modelHost");
+      await chrome.storage.session.set({ model: { state: "error", error: String(error.message || error) } });
+    }
+  })().finally(() => { creating = null; });
+  return creating;
 }
 
 async function modelToLoad() {
@@ -127,8 +171,7 @@ async function modelToLoad() {
 
 async function sendLoad() {
   const settings = await getSettings();
-  return chrome.runtime.sendMessage({
-    target: "offscreen",
+  return sendToModel({
     type: "load",
     model: await modelToLoad(),
     noSchema: !!settings.noSchema, // test only, see offscreen.js
@@ -139,10 +182,22 @@ async function sendLoad() {
 }
 
 async function restartModel() {
-  const existing = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
-  if (existing.length) await chrome.offscreen.closeDocument();
+  await creating;
+  if (modelInTab) {
+    const { modelHost } = await chrome.storage.session.get("modelHost");
+    await chrome.storage.session.remove("modelHost");
+    // Only close a tab that still hosts the model. The user may have navigated away.
+    if (modelHost?.tabId != null && await chrome.runtime.sendMessage({
+      target: "offscreen", type: "ping", engineId: modelHost.engineId,
+    }).catch(() => false)) {
+      await chrome.tabs.remove(modelHost.tabId).catch(() => {});
+    }
+  } else {
+    const existing = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+    if (existing.length) await chrome.offscreen.closeDocument();
+  }
   await chrome.storage.session.set({ model: { state: "starting" } });
-  await ensureOffscreen(); // the new page says hello, and we answer with sendLoad()
+  await ensureModel();
 }
 
 // --- Asking Wilo -------------------------------------------------------------
@@ -188,7 +243,7 @@ async function askWilo(site, userSays, video) {
     error = `model ${model ? model.state : "not started"}`;
     reply = fallbackReply(error);
   } else {
-    result = await chrome.runtime.sendMessage({ target: "offscreen", type: "generate", messages, schema: REPLY_SCHEMA });
+    result = await sendToModel({ type: "generate", messages, schema: REPLY_SCHEMA });
     try {
       if (!result || !result.ok) throw new Error(result ? result.error : "no answer from the model page");
       reply = parseReply(result.raw);
@@ -295,7 +350,7 @@ async function reviewPlan(site, userSays, video) {
     error = `model ${model ? model.state : "not started"}`;
     reply = { assessment: `No model reply (${error}).`, decision: "accept", minutes: plan.minutes, message: "I'm still waking up, so your plan starts as it is. Have a good one!" };
   } else {
-    result = await chrome.runtime.sendMessage({ target: "offscreen", type: "generate", messages, schema: PLAN_SCHEMA });
+    result = await sendToModel({ type: "generate", messages, schema: PLAN_SCHEMA });
     try {
       if (!result || !result.ok) throw new Error(result ? result.error : "no answer from the model page");
       reply = JSON.parse(result.raw);
@@ -608,7 +663,16 @@ async function checkIn(site, tab, now) {
 
 chrome.tabs.onRemoved.addListener((tabId, { isWindowClosing }) => {
   const now = Date.now();
-  serial(() => untrackTab(tabId, isWindowClosing ? "closed-window" : "closed-tab", now));
+  serial(async () => {
+    if (modelInTab) {
+      const { modelHost } = await chrome.storage.session.get("modelHost");
+      if (modelHost?.tabId === tabId) {
+        await chrome.storage.session.remove("modelHost");
+        await chrome.storage.session.set({ model: { state: "closed" } });
+      }
+    }
+    await untrackTab(tabId, isWindowClosing ? "closed-window" : "closed-tab", now);
+  });
 });
 
 // A tracked tab now shows another site (its URL is hidden from Wilo on sites
@@ -629,7 +693,7 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
 });
 
 // Chrome swapped a tab for another (e.g. a page loaded ahead of time): same tab for the user.
-chrome.tabs.onReplaced.addListener((addedId, removedId) => {
+chrome.tabs.onReplaced?.addListener((addedId, removedId) => {
   serial(async () => {
     const tabSites = await getTabSites();
     if (!(removedId in tabSites)) return;
@@ -784,7 +848,7 @@ const handlers = {
   },
 
   async "model-status"(msg) {
-    const { from, type, gpuFailedOn, gpuWorks, ...status } = msg;
+    const { from, type, engineId, gpuFailedOn, gpuWorks, ...status } = msg;
     // Remember a GPU that failed on this Chrome version, so the next start
     // doesn't wait up to 90 s for it again (offscreen.js, gpuCheck).
     if (gpuFailedOn) await chrome.storage.local.set({ gpuFailedOn });
@@ -797,7 +861,7 @@ const handlers = {
   // the start screen shows, with the onboarding (first time only) or at most
   // one optional check-in question.
   async status(msg, sender) {
-    await ensureOffscreen();
+    if (!modelInTab || msg.prepareModel) await ensureModel();
     const now = Date.now();
     const session = await serial(() => checkIn(msg.site, sender.tab, now));
     if (session) return { session, now };
@@ -1038,6 +1102,14 @@ const handlers = {
     return {};
   },
 
+  async "show-model-tab"() {
+    if (!modelInTab) return {};
+    await ensureModel();
+    const { modelHost } = await chrome.storage.session.get("modelHost");
+    if (modelHost?.tabId != null) await chrome.tabs.update(modelHost.tabId, { active: true });
+    return {};
+  },
+
   // Popup: settings changed in a way that needs another model, or a new note.
   async "restart-model"() {
     await restartModel();
@@ -1126,6 +1198,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const handler = handlers[msg.type];
   if (!handler) return false;
   (async () => {
+    if (modelInTab && (msg.type === "hello" || msg.type === "model-status")) {
+      const { modelHost } = await chrome.storage.session.get("modelHost");
+      if (!modelHost || msg.engineId !== modelHost.engineId ||
+          sender.url?.split("#")[0] !== modelPage ||
+          (modelHost.tabId != null && sender.tab?.id != null && sender.tab.id !== modelHost.tabId)) return {};
+    }
     const fromPage = sender.tab && sender.url && new URL(sender.url).hostname === msg.site && SITES[msg.site];
     const observed = fromPage && Object.hasOwn(msg, "video") && msg.video !== undefined;
     if (observed) await serial(() => updateSession(msg.site, (s) => s && observeVideo(s, msg.video, msg.site, sender.tab.id)));
@@ -1177,12 +1255,12 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
 // Both also settle what was open before (boot), without waiting for a tab to check in.
 chrome.runtime.onStartup.addListener(() => {
   serial(() => {});
-  ensureOffscreen();
+  if (!modelInTab) ensureModel().catch(console.error);
 });
 chrome.runtime.onInstalled.addListener((details) => {
   console.log(`[wilo] installed (${details.reason})`);
   serial(() => {});
-  restartModel();
+  if (!modelInTab) restartModel().catch(console.error);
   for (const delay of [1500, 5000, 12000]) setTimeout(ensureWiloInOpenTabs, delay);
 });
 

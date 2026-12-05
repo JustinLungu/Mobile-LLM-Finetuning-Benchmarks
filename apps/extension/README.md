@@ -1,10 +1,10 @@
-# Wilo Chrome extension
+# Wilo browser extension
 
-The Wilo prototype: a Chrome extension that asks what you're opening Instagram (or YouTube, TikTok, X, Reddit, Facebook) for and for how long. When time is up, you can ask Wilo for more. Wilo's replies come from a small language model that runs **on your computer, inside Chrome**, not on a server. Conversations stay on the computer. The final app will be fully local; this test version adds one exception, the **Send my conversations** button, which uploads the tester's conversations to the team, only when clicked.
+The Wilo prototype: a browser extension that asks what you're opening Instagram (or YouTube, TikTok, X, Reddit, Facebook) for and for how long. When time is up, you can ask Wilo for more. Wilo's replies come from a small language model that runs **on your computer, inside your browser**, not on a server. Conversations stay on the computer. The final app will be fully local; this test version adds one exception, the **Send my conversations** button, which uploads the tester's conversations to the team, only when clicked.
 
 ## For testers: install Wilo
 
-You get a file called `wilo-extension.zip`. Use **Google Chrome** (Edge and Brave should work too; Safari and Firefox don't), with 8 GB of RAM or more and good Wi-Fi for the first start.
+You get a file called `wilo-extension.zip`. Use **Google Chrome** (Edge and Brave should work too), with 8 GB of RAM or more and good Wi-Fi for the first start.
 
 1. Unzip it. You get a folder `wilo-extension`. Keep it somewhere permanent (e.g. Documents): Chrome loads Wilo from this folder every time.
 2. In Chrome, open `chrome://extensions`.
@@ -31,6 +31,21 @@ You get a file called `wilo-extension.zip`. Use **Google Chrome** (Edge and Brav
 **Updating to a new version:** first send your conversations (see above), to be safe. Then unzip the new file and replace the contents of your existing `wilo-extension` folder with the new `wilo-extension` folder's contents, keeping the folder in the same place. In `chrome://extensions`, click the reload icon on the Wilo card. Your conversations and the downloaded model are kept.
 
 **If something goes wrong:** open `chrome://extensions`, click the reload icon on the Wilo card, and tell us what happened (a screenshot helps).
+
+## Firefox and Safari desktop
+
+Build the browser-specific folders and ZIPs from the repository root.
+
+```bash
+uv run apps/extension/setup.py --browser all --zip
+```
+
+- **Firefox 140 or newer.** Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `apps/extension/dist/wilo-firefox/manifest.json`. Allow access to the watched sites if Firefox prompts. A temporary add-on needs to be loaded again after a browser restart.
+- **Safari 26 or newer on macOS.** Enable features for web developers in Safari settings. In **Safari → Settings → Developer → Add Temporary Extension**, select `apps/extension/dist/wilo-safari` or its ZIP. Allow Wilo to run on the sites you want it to watch. To package a macOS host app for distribution, run `xcrun safari-web-extension-packager apps/extension/dist/wilo-safari` on a Mac with Xcode. Older Xcode versions call the tool `safari-web-extension-converter`.
+
+Firefox and Safari use a regular **Wilo’s local model** tab for on-device inference. It opens when you first visit a watched site. Keep it open while using Wilo, or reopen it with **Open model tab** in the popup. The browser can use the GPU when it exposes a suitable WebGPU adapter, with CPU inference as a fallback. The model cache uses IndexedDB on Safari and browser-private files on Firefox and Chrome.
+
+The browser ZIPs are for local testing. Firefox distribution requires add-on signing. On Safari versions without the temporary installer, use Apple’s Safari Web Extension packager from Xcode. Safari runtime validation requires access to a Mac. These builds target desktop browsers.
 
 ## For the team: build and test
 
@@ -59,7 +74,7 @@ Clicking **I'm done** is not a leave. Coming back within 2 minutes logs `{ kind:
 
 The check needs the GGUF files from `models/download.py`. It serves them locally, opens Instagram, goes through the start screen, jumps to time-up, asks Wilo for more time, and prints the reply and the log entry. Options: `--model llama3.2-3b`, `--say "come on"` (repeat `--say` for a conversation), `--intent`, `--next`, `--dark`, `--flaky-mb 200` (the test server drops the download every 200 MB, to check resuming) and `--from-hf` (download from Hugging Face like testers).
 
-To try another model or model file (e.g. our fine-tuned one): Wilo icon → **Advanced**, then pick a model or paste a link to a `.gguf` file, then click **Use this model**.
+To change models, open the Wilo popup → **Advanced**, pick a model or enter a custom GGUF URL, and click **Use this model**. If the package contains the trained adapters, the picker includes **Wilo fine-tuned** versions of Llama 3.2 3B, Qwen 3.5 2B, and Qwen 3.5 4B. Wilo applies the selected adapter on-device and reuses the corresponding base model download. Reloading keeps the selection in your browser storage.
 
 ## How it works
 

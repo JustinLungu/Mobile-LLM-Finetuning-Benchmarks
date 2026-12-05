@@ -1,0 +1,386 @@
+[
+  {
+    "app": "YouTube",
+    "topic": "sourdough bread",
+    "relevant": "How to Make Your First Sourdough Loaf",
+    "unrelated": "A Walking Tour of Old Kyoto",
+    "goal": "I want to finish it so I can try baking a loaf this weekend.",
+    "navigation": "I switch to browsing my YouTube subscriptions."
+  },
+  {
+    "app": "TikTok",
+    "topic": "balcony gardening",
+    "relevant": "Three Herbs That Thrive on a Balcony",
+    "unrelated": "A Quick Tour of My Favorite Bookshop",
+    "goal": "I want to finish it so I can choose herbs for my balcony pots.",
+    "navigation": "I switch to checking my TikTok notifications."
+  },
+  {
+    "app": "Instagram",
+    "topic": "watercolor painting",
+    "relevant": "Painting a Loose Watercolor Landscape",
+    "unrelated": "Easy Weeknight Noodle Bowl",
+    "goal": "I want to finish it so I can practice a landscape painting.",
+    "navigation": "I switch to looking through Instagram Stories."
+  },
+  {
+    "app": "Facebook",
+    "topic": "dog training",
+    "relevant": "Teaching Your Dog to Wait at the Door",
+    "unrelated": "A Tour of a Restored Vintage Camper",
+    "goal": "I want to finish it so I can practice the door routine with my dog.",
+    "navigation": "I switch to reading posts in a Facebook neighborhood group."
+  },
+  {
+    "app": "X",
+    "topic": "urban cycling",
+    "relevant": "How to Check Your Bike Before a City Ride",
+    "unrelated": "A Potter Makes a Ceramic Mug",
+    "goal": "I want to finish it so I can check my bike before my commute.",
+    "navigation": "I switch to reading my X notifications."
+  },
+  {
+    "app": "Reddit",
+    "topic": "aquarium care",
+    "relevant": "A Beginner's Guide to Cleaning an Aquarium Filter",
+    "unrelated": "Building a Cardboard Castle for Cats",
+    "goal": "I want to finish it so I can clean my aquarium filter properly.",
+    "navigation": "I switch to reading comments in another Reddit community."
+  },
+  {
+    "app": "YouTube",
+    "topic": "home astronomy",
+    "relevant": "Finding Jupiter in the Night Sky",
+    "unrelated": "Making Handmade Pasta From Scratch",
+    "goal": "I want to finish it so I can look for Jupiter tonight.",
+    "navigation": "I switch to browsing my YouTube playlists."
+  },
+  {
+    "app": "TikTok",
+    "topic": "sewing repairs",
+    "relevant": "How to Sew a Button Back On",
+    "unrelated": "A Scenic Train Ride Through the Mountains",
+    "goal": "I want to finish it so I can repair a button on my shirt.",
+    "navigation": "I switch to searching TikTok for travel inspiration."
+  },
+  {
+    "app": "Instagram",
+    "topic": "coffee brewing",
+    "relevant": "A Simple Pour-Over Coffee Recipe",
+    "unrelated": "A Beginner's Guide to Inline Skating",
+    "goal": "I want to finish it so I can make pour-over coffee tomorrow morning.",
+    "navigation": "I switch to browsing Instagram posts from friends."
+  },
+  {
+    "app": "Facebook",
+    "topic": "bird identification",
+    "relevant": "Recognizing Common Garden Birds by Their Calls",
+    "unrelated": "A Guide to Folding Fitted Sheets",
+    "goal": "I want to finish it so I can identify birds I hear in my garden.",
+    "navigation": "I switch to checking upcoming Facebook events."
+  },
+  {
+    "app": "X",
+    "topic": "chess openings",
+    "relevant": "A Simple Introduction to the Italian Game",
+    "unrelated": "A Chef Demonstrates Vegetable Carving",
+    "goal": "I want to finish it so I can try the opening in my next chess game.",
+    "navigation": "I switch to browsing my X bookmarks."
+  },
+  {
+    "app": "Reddit",
+    "topic": "mechanical keyboards",
+    "relevant": "How to Clean Mechanical Keyboard Keycaps",
+    "unrelated": "A Time-Lapse of Clouds Over the Ocean",
+    "goal": "I want to finish it so I can clean my keyboard this evening.",
+    "navigation": "I switch to browsing Reddit posts about board games."
+  },
+  {
+    "app": "YouTube",
+    "topic": "basic pottery",
+    "relevant": "Making a Pinch Pot for Beginners",
+    "unrelated": "A Guide to Planning a Hiking Route",
+    "goal": "I want to finish it so I can make a small clay pot.",
+    "navigation": "I switch to reading comments on a YouTube community post."
+  },
+  {
+    "app": "TikTok",
+    "topic": "piano chords",
+    "relevant": "Three Piano Chords for Beginners",
+    "unrelated": "Organizing a Small Linen Closet",
+    "goal": "I want to finish it so I can practice the chords on my keyboard.",
+    "navigation": "I switch to browsing my saved TikTok posts."
+  },
+  {
+    "app": "Instagram",
+    "topic": "phone photography",
+    "relevant": "Using Window Light for Better Phone Portraits",
+    "unrelated": "How to Repot a Succulent",
+    "goal": "I want to finish it so I can take a portrait near a window.",
+    "navigation": "I switch to checking my Instagram direct messages."
+  },
+  {
+    "app": "Reddit",
+    "topic": "woodworking",
+    "relevant": "Measuring and Cutting Wood for a Small Shelf",
+    "unrelated": "An Introduction to Ocean Tides",
+    "goal": "I want to finish it so I can plan a small shelf for my room.",
+    "navigation": "I switch to reading a Reddit discussion about films."
+  },
+  {
+    "app": "YouTube",
+    "topic": "ancient roman aqueducts",
+    "relevant": "How Roman Aqueducts Carried Water Across Valleys",
+    "unrelated": "Five Easy Weeknight Pasta Sauces",
+    "goal": "I want to understand how Roman aqueducts moved water over long distances.",
+    "navigation": "I switch to browsing my YouTube subscriptions."
+  },
+  {
+    "app": "TikTok",
+    "topic": "traditional indigo dyeing",
+    "relevant": "Making Deep Blue Dye from Indigo Leaves",
+    "unrelated": "A Puppy Learns to Climb Stairs",
+    "goal": "I want to see the basic steps used to dye fabric with indigo.",
+    "navigation": "I switch to looking through my TikTok saved videos."
+  },
+  {
+    "app": "Instagram",
+    "topic": "community garden planning",
+    "relevant": "How Neighbors Planned Our Shared Garden Beds",
+    "unrelated": "Three Ways to Style a Denim Jacket",
+    "goal": "I want to gather ideas for organizing a garden with my neighbors.",
+    "navigation": "I switch to checking my Instagram direct messages."
+  },
+  {
+    "app": "Facebook",
+    "topic": "local oral history interviews",
+    "relevant": "Recording Family Stories: An Oral History Workshop",
+    "unrelated": "Quick Fixes for a Squeaky Door",
+    "goal": "I want to learn how to prepare questions for recording family stories.",
+    "navigation": "I switch to browsing events on Facebook."
+  },
+  {
+    "app": "X",
+    "topic": "jazz improvisation",
+    "relevant": "A Pianist Explains Call and Response in Jazz",
+    "unrelated": "The Best Hiking Boots for Muddy Trails",
+    "goal": "I want to understand how jazz musicians respond to one another during a performance.",
+    "navigation": "I switch to checking my X notifications."
+  },
+  {
+    "app": "Reddit",
+    "topic": "medieval manuscript illumination",
+    "relevant": "Painting a Gold Leaf Border in a Medieval Style",
+    "unrelated": "My Cat Discovers a Cardboard Tunnel",
+    "goal": "I want to see how an illuminated manuscript border is made.",
+    "navigation": "I switch to reading posts in a cooking subreddit."
+  },
+  {
+    "app": "YouTube",
+    "topic": "collaborative songwriting",
+    "relevant": "How Our Band Writes a Song Together",
+    "unrelated": "Restoring a Rusty Garden Shovel",
+    "goal": "I want to learn how a band develops song ideas together.",
+    "navigation": "I switch to reviewing my YouTube playlists."
+  },
+  {
+    "app": "TikTok",
+    "topic": "sourdough starter maintenance",
+    "relevant": "Feeding a Sourdough Starter Before Baking",
+    "unrelated": "A Tour of a Tiny Mountain Cabin",
+    "goal": "I want to learn when and how to feed a sourdough starter.",
+    "navigation": "I switch to reading comments on my TikTok profile."
+  },
+  {
+    "app": "Instagram",
+    "topic": "mosaic tile making",
+    "relevant": "Creating a Colorful Mosaic from Broken Tiles",
+    "unrelated": "Morning Stretches for Desk Workers",
+    "goal": "I want to understand how small tiles are arranged into a mosaic.",
+    "navigation": "I switch to browsing Instagram stories."
+  },
+  {
+    "app": "Facebook",
+    "topic": "amateur astronomy club",
+    "relevant": "Our Astronomy Club Sets Up for a Meteor Shower",
+    "unrelated": "How to Fold a Fitted Sheet",
+    "goal": "I want to see how an astronomy club prepares for a group observing night.",
+    "navigation": "I switch to checking posts in a Facebook neighborhood group."
+  },
+  {
+    "app": "X",
+    "topic": "sign language storytelling",
+    "relevant": "A Signed Story About a Journey Through the Woods",
+    "unrelated": "Changing a Bicycle Tire in Five Minutes",
+    "goal": "I want to observe how expression and movement shape a signed story.",
+    "navigation": "I switch to reading my bookmarked posts on X."
+  },
+  {
+    "app": "Reddit",
+    "topic": "woodblock printing",
+    "relevant": "Carving and Printing a Two-Color Woodblock",
+    "unrelated": "A Time-Lapse of Clouds Over a Lake",
+    "goal": "I want to see how a two-color woodblock print is produced.",
+    "navigation": "I switch to browsing a Reddit community about board games."
+  },
+  {
+    "app": "YouTube",
+    "topic": "history of public libraries",
+    "relevant": "How Public Libraries Became Community Institutions",
+    "unrelated": "Beginner Guide to Indoor Plant Watering",
+    "goal": "I want to understand how public libraries developed as community resources.",
+    "navigation": "I switch to browsing YouTube music mixes."
+  },
+  {
+    "app": "TikTok",
+    "topic": "volunteer disaster relief coordination",
+    "relevant": "How Volunteers Organize a Supply Distribution",
+    "unrelated": "Making a Miniature Clay Frog",
+    "goal": "I want to learn how volunteers coordinate supplies for a local relief effort.",
+    "navigation": "I switch to exploring TikTok search trends."
+  },
+  {
+    "app": "Instagram",
+    "topic": "folk dance traditions",
+    "relevant": "Learning the Steps of a Georgian Folk Dance",
+    "unrelated": "Building a Simple Bird Feeder",
+    "goal": "I want to observe the movements used in a Georgian folk dance.",
+    "navigation": "I switch to viewing posts from accounts I follow on Instagram."
+  },
+  {
+    "app": "Facebook",
+    "topic": "cooperative board game strategy",
+    "relevant": "Working Together to Win a Cooperative Board Game",
+    "unrelated": "A Beginner's Guide to Pruning Roses",
+    "goal": "I want to pick up ideas for coordinating with teammates in a cooperative game.",
+    "navigation": "I switch to browsing the Facebook Marketplace."
+  },
+  {
+    "app": "YouTube",
+    "topic": "packing a carry-on suitcase",
+    "relevant": "How to Pack a Carry-On for a Week Away",
+    "unrelated": "Why Octopuses Change Color",
+    "goal": "I want to finish the video so I can pack everything into my carry-on for my trip.",
+    "navigation": "I'll switch to checking my subscriptions in YouTube."
+  },
+  {
+    "app": "TikTok",
+    "topic": "cleaning muddy running shoes",
+    "relevant": "Clean Muddy Running Shoes in Five Steps",
+    "unrelated": "A Tour of My Tiny Balcony Garden",
+    "goal": "I want to finish the video so I can clean my shoes before my next run.",
+    "navigation": "I'll switch to browsing the For You feed on TikTok."
+  },
+  {
+    "app": "Instagram",
+    "topic": "organizing a small pantry",
+    "relevant": "A Simple Small Pantry Reset",
+    "unrelated": "Sunset Kayaking on the Lake",
+    "goal": "I want to finish the video so I can organize my pantry before putting away groceries.",
+    "navigation": "I'll switch to viewing Stories on Instagram."
+  },
+  {
+    "app": "Facebook",
+    "topic": "planting balcony herbs",
+    "relevant": "Starting a Balcony Herb Garden in Containers",
+    "unrelated": "Highlights from the Local Basketball Final",
+    "goal": "I want to finish the video so I can plant herbs in my balcony pots.",
+    "navigation": "I'll switch to checking Marketplace on Facebook."
+  },
+  {
+    "app": "X",
+    "topic": "adjusting a bicycle saddle",
+    "relevant": "Find the Right Bike Saddle Height",
+    "unrelated": "A Quick Look at Cloud Formations",
+    "goal": "I want to finish the video so I can adjust my saddle before tomorrow's ride.",
+    "navigation": "I'll switch to reading my notifications on X."
+  },
+  {
+    "app": "Reddit",
+    "topic": "making sourdough starter",
+    "relevant": "Starting a Sourdough Culture from Scratch",
+    "unrelated": "My Cat Discovers a Cardboard Tunnel",
+    "goal": "I want to finish the video so I can start a sourdough culture this weekend.",
+    "navigation": "I'll switch to browsing my home feed on Reddit."
+  },
+  {
+    "app": "YouTube",
+    "topic": "repairing a loose cabinet hinge",
+    "relevant": "Fix a Loose Kitchen Cabinet Hinge",
+    "unrelated": "A Beginner's Guide to Stargazing",
+    "goal": "I want to finish the video so I can fix the loose hinge on my kitchen cabinet.",
+    "navigation": "I'll switch to browsing the YouTube home page."
+  },
+  {
+    "app": "TikTok",
+    "topic": "folding a fitted sheet",
+    "relevant": "The Easy Way to Fold a Fitted Sheet",
+    "unrelated": "Three Drills for Better Tennis Footwork",
+    "goal": "I want to finish the video so I can fold my clean fitted sheet neatly.",
+    "navigation": "I'll switch to searching for creators on TikTok."
+  },
+  {
+    "app": "Instagram",
+    "topic": "tying a fishing knot",
+    "relevant": "Tie a Palomar Knot for Fishing",
+    "unrelated": "A Quick Guide to Watercolor Clouds",
+    "goal": "I want to finish the video so I can tie the knot before my fishing trip.",
+    "navigation": "I'll switch to checking my direct messages on Instagram."
+  },
+  {
+    "app": "Facebook",
+    "topic": "preparing a vegetable soup",
+    "relevant": "Easy Vegetable Soup for a Busy Week",
+    "unrelated": "How to Adjust Your Bicycle Brakes",
+    "goal": "I want to finish the video so I can make vegetable soup for dinner.",
+    "navigation": "I'll switch to looking at upcoming events on Facebook."
+  },
+  {
+    "app": "X",
+    "topic": "basketball free throw technique",
+    "relevant": "Three Tips for a More Consistent Free Throw",
+    "unrelated": "How Bees Find Their Way Home",
+    "goal": "I want to finish the video so I can practice my free throws at the court later.",
+    "navigation": "I'll switch to browsing trending topics on X."
+  },
+  {
+    "app": "Reddit",
+    "topic": "setting up a chessboard",
+    "relevant": "How to Set Up a Chessboard Correctly",
+    "unrelated": "My First Attempt at Homemade Dumplings",
+    "goal": "I want to finish the video so I can set up the board for a game tonight.",
+    "navigation": "I'll switch to checking my saved posts on Reddit."
+  },
+  {
+    "app": "YouTube",
+    "topic": "replacing a bicycle inner tube",
+    "relevant": "Replace a Flat Bicycle Inner Tube",
+    "unrelated": "A Walk Through a Japanese Garden",
+    "goal": "I want to finish the video so I can replace the flat tube on my bike.",
+    "navigation": "I'll switch to checking my YouTube watch later list."
+  },
+  {
+    "app": "TikTok",
+    "topic": "practicing a basic guitar chord",
+    "relevant": "Play Your First G Major Chord on Guitar",
+    "unrelated": "An Easy Desk Organization Idea",
+    "goal": "I want to finish the video so I can practice the G major chord on my guitar.",
+    "navigation": "I'll switch to checking my inbox on TikTok."
+  },
+  {
+    "app": "Instagram",
+    "topic": "stretching after a hike",
+    "relevant": "A Short Post-Hike Stretch Routine",
+    "unrelated": "Decorating Cupcakes with Buttercream Flowers",
+    "goal": "I want to finish the video so I can follow the stretches after my hike.",
+    "navigation": "I'll switch to browsing the Explore page on Instagram."
+  },
+  {
+    "app": "Reddit",
+    "topic": "packing a picnic cooler",
+    "relevant": "Keep Picnic Food Cold in a Cooler",
+    "unrelated": "A Timelapse of a City Mural",
+    "goal": "I want to finish the video so I can pack the cooler for tomorrow's picnic.",
+    "navigation": "I'll switch to reading a cooking subreddit on Reddit."
+  }
+]
