@@ -6,6 +6,7 @@
   "example_memory": "Schedule: lectures on weekday mornings, works out on weekday evenings around 18:30, tries to sleep by 23:30.\nPreferences: dislikes aggressive blocking, likes gentle humour, medium strictness.\nTypical sessions: Instagram messages about 8 minutes, YouTube tutorials about 25 minutes, TikTok for fun about 15 minutes.\nPatterns: late-night sessions tend to overrun; a typical extension is 5 minutes.",
   "max_tokens": 160,
   "policy": {
+    "description": "Start of a session: decided by category (category_caps_min, invalid_categories). Time-up (extension): decided by reason_quality (policy.js decideExtension), with extension_v3 minutes; category caps are start-mode only.",
     "category_caps_min": {
       "work_task": 45,
       "quick_task": 10,
@@ -21,23 +22,19 @@
       "pressure",
       "laziness"
     ],
-    "continuation_factor": 0.6,
     "leisure_limit_categories": [
       "leisure",
       "news",
       "check_feed"
     ],
-    "leisure_extensions_max": 1,
     "video_length_categories": [
       "watch_specific"
     ],
     "watch_extensions_max": 1,
-    "remaining_work_categories": [
-      "work_task",
-      "quick_task",
-      "messages",
-      "watch_specific"
-    ],
+    "extension_v3": {
+      "default_min": 5,
+      "max_grant_min": 30
+    },
     "obstacle_skips_category_cap": true,
     "obstacle_overrides_per_session": 1,
     "late_night": {
