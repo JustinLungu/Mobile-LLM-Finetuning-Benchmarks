@@ -424,10 +424,13 @@ export function decideExtension(labels, facts, cfg) {
     if (facts.extensions > 0) return result("reject", 0, "leisure_repeat");
   }
 
-  // Minutes: what was asked, else the whole bounded video, else the default.
+  // Minutes: what was asked, else the whole bounded video, else (specific
+  // reasons only) the time the user said is left ("25 minutes of train left"),
+  // else the default. Leisure without a number stays at the default.
   const v3 = cfg.extension_v3 || {};
   const asked = isNum(labels.time_asked_min) ? labels.time_asked_min : null;
-  const want = asked ?? (boundedVideo ? video : v3.default_min ?? 5);
+  const needed = quality === "specific" && isNum(labels.estimated_min_needed) ? labels.estimated_min_needed : null;
+  const want = asked ?? (boundedVideo ? video : needed ?? v3.default_min ?? 5);
   const limits = {
     late_night: quality === "leisure" && facts.late_night ? ln.cap_min : null,
     next_event: facts.next_event_min,

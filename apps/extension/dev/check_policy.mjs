@@ -286,7 +286,8 @@ const extTable = [
   ["leisure late at night → counter 15", () => leisure("Gentle", { now: at(23, 30), l: { time_asked_min: 20 } }), "counter_offer", 15, "cap_late_night"],
   // Specific reasons: category does not matter
   ["specific, 10 asked → pass 10", () => ext({ l: { time_asked_min: 10 } }), "pass", 10, "ok"],
-  ["specific, no time asked → default 5", () => ext({ l: { estimated_min_needed: 20 } }), "pass", 5, "ok"],
+  ["specific, no time asked or left → default 5", () => ext(), "pass", 5, "ok"],
+  ["leisure, time left but none asked → default 5", () => leisure("Gentle", { l: { time_asked_min: null, estimated_min_needed: 120 } }), "pass", 5, "ok"],
   ["specific, 45 asked → counter 30", () => ext({ l: { time_asked_min: 45 } }), "counter_offer", 30, "cap_grant_max"],
   ["specific new task (relation different) → pass", () => ext({ l: { reason_category: "quick_task", relation_to_original: "different", time_asked_min: 10 } }), "pass", 10, "ok"],
   ["specific without a named remaining piece → pass", () => ext({ l: { remaining_work: null, time_asked_min: 10 } }), "pass", 10, "ok"],
@@ -316,6 +317,9 @@ const extTable = [
   ["next event now → no_time_left", () => ext({ s: { next: "Meeting 14:00" }, l: { time_asked_min: 5 } }), "reject", 0, "no_time_left"],
   ["next event and grant max tie → next event named", () => ext({ s: { next: "Gym at 14:30" }, l: { time_asked_min: 45 } }), "counter_offer", 30, "cap_next_event"],
   ["extension_v3 from the config", () => ext({ c: { ...cfg, extension_v3: { default_min: 7, max_grant_min: 20 } }, l: { time_asked_min: 25 } }), "counter_offer", 20, "cap_grant_max"],
+  ["time left stated, none asked → that time", () => ext({ l: { estimated_min_needed: 25 } }), "pass", 25, "ok"],
+  ["time left over the grant max → counter 30", () => ext({ l: { estimated_min_needed: 120 } }), "counter_offer", 30, "cap_grant_max"],
+  ["asked wins over time left", () => ext({ l: { time_asked_min: 10, estimated_min_needed: 25 } }), "pass", 10, "ok"],
   ["extension_v3 default from the config", () => ext({ c: { ...cfg, extension_v3: { default_min: 7, max_grant_min: 20 } } }), "pass", 7, "ok"],
 ];
 const table = [...startTable, ...extTable];
