@@ -14,8 +14,8 @@ You get a file called `wilo-extension.zip`. Use **Google Chrome** (Edge and Brav
 6. Open instagram.com (or YouTube, TikTok, X, Reddit, Facebook) and use it as usual.
 
 **What happens:**
-- **When you open one of these sites,** Wilo asks what you're there for and for how long, then takes a quick look at your plan: it may say OK, suggest less time, or ask you something. The first time, it offers 4 quick questions to get to know you; you can skip them.
-- **When your time is up,** you can ask Wilo for more. Tell it why, as you would tell a friend. It may say yes, offer less, or say no. You can always explain more, or click **I'm done**.
+- **When you open one of these sites,** Wilo asks what you're there for and for how long, then takes a quick look at your plan: it may say OK, suggest less time, or ask you something. The first time, it offers 5 quick questions to get to know you; you can skip them.
+- **When your time is up,** you can ask Wilo for more. Tell it why, as you would tell a friend. It may say yes, offer less, ask what the time is for, or say no. You can always explain more, or click **I'm done**.
 - **Now and then,** Wilo asks one optional question on the start screen, to get to know you better.
 - **Free time:** under **Set up free time** on the start screen, choose times when you can scroll freely, without Wilo asking anything.
 
@@ -38,6 +38,7 @@ You get a file called `wilo-extension.zip`. Use **Google Chrome** (Edge and Brav
 uv run apps/extension/setup.py          # downloads wllama, writes generated/config.js
 uv run apps/extension/setup.py --zip    # also makes dist/wilo-extension.zip for testers
 node --experimental-vm-modules apps/extension/dev/check_context.mjs  # metadata and conversation regressions; no model needed
+node apps/extension/dev/check_annotations.mjs  # time-up policy vs the 50 annotated situations; fails below 0.75 pooled; no model needed
 uv run apps/extension/dev/check_extension.py   # end-to-end check in headless Chrome
 uv run apps/extension/dev/check_open_tabs.py   # Wilo in tabs open before an install or update
 uv run apps/extension/dev/check_memory.py      # what Wilo learns, and its check-in questions
@@ -68,8 +69,8 @@ To try another model or model file (e.g. our fine-tuned one): Wilo icon → **Ad
 | `content.js` | The overlay on the watched sites: the start screen and the time-up chat. Pauses videos while it's shown |
 | `background.js` | One session per site (intent, minutes, extensions), runs each turn (extract → decide → write), applies the decision, keeps the log |
 | `offscreen.js` | A hidden page that downloads the model (in 32 MB parts, resumable) and runs it with [wllama](https://github.com/ngxson/wllama) (llama.cpp compiled to WebAssembly) |
-| `extract.js` | Model calls 1 and 2: reads what the user wants (category, objective, minutes asked) and whether the open video fits it, as JSON |
-| `policy.js` | Code decides: pass, counter-offer or reject, and the minutes, from the extracted labels and the facts (caps per category, next event, bedtime, late night, extension limits, video length) |
+| `extract.js` | Model calls 1 and 2: reads what the user wants (category, objective, minutes asked, at time-up how good the reason is) and whether the open video fits it, as JSON |
+| `policy.js` | Code decides: pass, counter-offer, reject or (at time-up) ask, and the minutes, from the extracted labels and the facts. At the start: caps per category. At time-up: how good the reason is, the strictness setting, next event, bedtime, late night, extension limits, video length |
 | `writer.js` | Model call 3: writes the message for the decision; code checks it (no other minutes, no contradiction), retries once, else uses a template |
 | `wilo.js` | The watched sites, the clock text and the model list |
 | `memory.js` | What Wilo knows about the user: onboarding answers, check-in questions and patterns learned from sessions, written as the memory note |
@@ -78,16 +79,18 @@ To try another model or model file (e.g. our fine-tuned one): Wilo icon → **Ad
 - **Wilo reviews every plan before the session starts:** after Start, it accepts the plan (✅), offers less time (🤝) or asks something (❓, e.g. for "idk"). The user can answer, take the offer, or click "I'm done". It never gives more than asked. This conversation becomes the start of the session's history.
 - **Code decides, the model reads and writes.** Each turn runs up to three calls of the same model, each with its own static system prompt (kept warm): the extractor turns the user's text, the original reason and the last four exchanges (quoted) into labels; at time-up with a video open, the video matcher says whether the video fits the objective; then `policy.js` decides and the writer phrases the message. The extractor and matcher answers are forced to a JSON schema. The prompts and the policy limits are in `spec/wilo_prompt.json` (`extractor`, `video_matcher`, `writer`, `policy`). If the model isn't ready or its reading can't be used, Wilo gives 5 minutes at time-up and accepts the plan at the start.
 - **Video context:** each chat request reads playback facts from its own tab. YouTube watch pages and Shorts provide title and channel when their DOM exposes them; other sites provide visible-player timing and title attributes when available. Unknown fields stay unknown. Sessions count observed video openings across tabs (revisits count again, same-tab reloads do not) and keep their metadata. The prompt includes the current video and the six latest openings, with the total count. Ads and temporarily missing players do not reset video identity. The model can read this metadata; it cannot see the video contents.
-- **Time limits** (`policy.js`): a cap per kind of activity, shorter to carry on with the same task, shorter late at night for relaxing, news, feeds and videos; one relaxing extension and one video extension per session; never past the next event or bedtime; extensions are also limited to the agreed time (5–30 minutes) and halve each time, with a 2-minute minimum. A specific video gets all its remaining time or nothing.
-- **Each reply shows its decision** (✅ +10 min / 🤝 Offer: 5 min / ✋ No extra time) and 👍/👎 buttons.
+- **Time-up rules** (`policy.js`, on the extractor's `reason_quality`): a specific reason (finish a named piece of work, a new bounded task, an obstacle, a train ride) gets its time. No reason: Wilo asks once what the time is for; a second turn without one is refused. Claims, pressure and begging are refused. Honest leisure follows the onboarding strictness answer: Strict never, Gentle as the first extension, Balanced (or skipped) on Friday and Saturday or inside a free-time window; never as a second extension. A video that doesn't fit the objective is refused, and only one extension per session is for finishing a video.
+- **Minutes at time-up:** what the user asked, else the rest of the named video, else (specific reasons) the time they say is left, else 5. At most 30 (except a named video), and from the second extension half the agreed time (5–30), halving again each time, at least 2; a named obstacle can skip this halving once per session. Never past the next event or bedtime; leisure late at night gets at most 15. A specific video gets all its remaining time or nothing.
+- **Each reply shows its decision** (✅ +10 min / 🤝 Offer: 5 min / ❓ Wilo asks / ✋ No extra time) and 👍/👎 buttons.
 - **When a time-up conversation ends,** it's saved whole in the log with its outcome (granted, took offer, done, left) and the minutes given. These are ready-made fine-tuning examples.
 - **Grant:** the session is extended.
 - **Counter-offer:** the user can take it or explain more.
+- **Ask:** the user answers in the reply box right away, with no wait; it doesn't count as a decline.
 - **Decline:** the user can close the tab or ask again. Asking again is immediate after the first decline, then there's a wait that grows with each further decline (10 s, 20 s, …). There is no way around a "no": the only ways out are a real reason or "I'm done".
 - **When a session ends:** after no tab of that site has been open for 2 minutes. The leave itself is logged at once (see *Leaving and coming back* above).
 
 **What Wilo knows about the user** is written by Wilo itself, in the same layout as the training data's memory note (Schedule / Preferences / Typical sessions / Patterns). It comes from three sources:
-- **Onboarding:** the first time, 4 optional questions (bedtime, how strict, what to help with, what they enjoy besides social media). Users tap an answer or type their own.
+- **Onboarding:** the first time, 5 optional questions (bedtime, how strict, what to help with, what they value, anything planned for later today). Users tap an answer or type their own. The strictness answer decides when Wilo gives more time just to relax (see *Time-up rules*).
 - **Check-in questions:** at most one a day, at the top of the start screen ("Let's get to know each other a bit"), each asked once and always skippable, with "Don't ask me questions" to stop them. Wilo asks when it notices something:
   - a usual time ("is that free time?")
   - an unusual time
