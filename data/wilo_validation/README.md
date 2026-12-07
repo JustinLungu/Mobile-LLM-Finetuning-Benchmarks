@@ -64,3 +64,32 @@ uv run eval/validate_wilo_workbooks.py compare \
 
 The comparison includes a minute score restricted to rating pairs that were
 eligible under both prompts for each model.
+
+## Wilo v2 (code decides, the model extracts and writes)
+
+`prepare` and `run` above expect the single-prompt extension (`systemPrompt`
+in `wilo.js`). For Wilo v2, `eval/replay_wilo_v2.mjs` runs the extension's own
+`background.js` pipeline (extract → policy → write) with a fake Chrome and a
+real model behind llama-server. Each case: the plan is reviewed, then accepted
+with the agreed minutes; the extension count is set; the clock moves by the
+used minutes; then the user asks for more time. `eval/score_wilo_v2.py` grades
+the replies with the scorer above. v2 has no diagnostic labels, so the report's
+judgment diagnostics section does not apply.
+
+```bash
+# llama.cpp (needs cmake) and the base GGUFs
+eval/build_llama_cpp.sh
+uv run --with pyyaml --with huggingface_hub python models/download.py llama3.2-3b qwen3.5-2b gemma4-e2b
+
+# One server per model, thinking off
+third_party/llama.cpp/build-cpu/bin/llama-server -m models/llama3.2-3b/Llama-3.2-3B-Instruct-Q4_K_M.gguf \
+  --host 127.0.0.1 --port 18431 -c 16384 -ngl 99 --jinja --reasoning off
+
+node --experimental-vm-modules eval/replay_wilo_v2.mjs data/wilo_validation/human_cases.jsonl \
+  http://127.0.0.1:18431 results/v2/llama3.2-3b.jsonl
+
+uv run --with openpyxl python eval/score_wilo_v2.py results/v2/scored results/v2/llama3.2-3b.jsonl
+```
+
+The replay files also keep the extractor labels, the fired policy check and
+the raw model outputs of each case.
