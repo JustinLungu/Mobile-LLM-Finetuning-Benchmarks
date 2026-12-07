@@ -5,7 +5,7 @@
 // (`generate`) and the prompts (CONFIG.prompts.*) come in as arguments.
 
 import {
-  CATEGORIES, RELATIONS, VIDEO_MATCHES, INVALID_CATEGORIES, contentWords, words, sameWord, remainingStrength, namedRemaining, saysObstacle,
+  CATEGORIES, RELATIONS, VIDEO_MATCHES, INVALID_CATEGORIES, REASON_QUALITIES, contentWords, words, sameWord, remainingStrength, namedRemaining, saysObstacle,
 } from "./policy.js";
 
 // Property order = generation order: the objective is written first, so the
@@ -15,6 +15,9 @@ export const INTENT_SCHEMA = {
   properties: {
     objective: { type: "string" },
     reason_category: { type: "string", enum: CATEGORIES },
+    // (v3) how good the reason for more time is; policy.js decideExtension
+    // decides on it (start mode ignores it).
+    reason_quality: { type: "string", enum: REASON_QUALITIES },
     relation_to_original: { type: "string", enum: RELATIONS },
     // (rev T6) what is left of the original activity, as the user names it;
     // null when they name nothing concrete. policy.js R4c rejects a
@@ -23,7 +26,7 @@ export const INTENT_SCHEMA = {
     time_asked_min: { anyOf: [{ type: "integer", minimum: 0, maximum: 240 }, { type: "null" }] },
     estimated_min_needed: { anyOf: [{ type: "integer", minimum: 0, maximum: 240 }, { type: "null" }] },
   },
-  required: ["objective", "reason_category", "relation_to_original", "remaining_work", "time_asked_min", "estimated_min_needed"],
+  required: ["objective", "reason_category", "reason_quality", "relation_to_original", "remaining_work", "time_asked_min", "estimated_min_needed"],
   additionalProperties: false,
 };
 
@@ -97,7 +100,8 @@ function minutesField(v) {
 }
 
 // Raw extractor JSON -> labels (without video_match). Throws when the category
-// or relation can't be read, so the caller falls back.
+// or relation can't be read, so the caller falls back. An unreadable
+// reason_quality becomes "none" (policy then asks for a reason).
 export function normalizeIntent(obj, mode) {
   if (!obj || typeof obj !== "object") throw new Error("intent is not an object");
   const category = word(obj.reason_category);
@@ -107,11 +111,13 @@ export function normalizeIntent(obj, mode) {
     relation = word(obj.relation_to_original).replace(/^n_?a$/, "n/a");
     if (!RELATIONS.includes(relation)) throw new Error(`unknown relation_to_original: ${JSON.stringify(obj.relation_to_original)}`);
   }
+  const quality = word(obj.reason_quality);
   const objective = cut(typeof obj.objective === "string" ? obj.objective : "", 200);
   // Only meaningful when carrying on with the original activity.
   const rest = relation === "same" && typeof obj.remaining_work === "string" ? cut(obj.remaining_work, 100) : "";
   return {
     reason_category: category,
+    reason_quality: REASON_QUALITIES.includes(quality) ? quality : "none",
     objective,
     time_asked_min: minutesField(obj.time_asked_min),
     estimated_min_needed: minutesField(obj.estimated_min_needed),

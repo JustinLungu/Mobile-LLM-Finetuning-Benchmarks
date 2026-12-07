@@ -360,7 +360,7 @@ def main() -> int:
         for i, e in enumerate(negotiations, 1):
             labels, policy, writer = e.get("labels") or {}, e.get("policy") or {}, e.get("writer") or {}
             print(
-                f"  [{i}] {labels.get('reason_category', '-')}/{labels.get('relation_to_original', '-')}"
+                f"  [{i}] {labels.get('reason_category', '-')}/{labels.get('reason_quality', '-')}/{labels.get('relation_to_original', '-')}"
                 f" left {labels.get('remaining_work')!r} asked {labels.get('time_asked_min')} est {labels.get('estimated_min_needed')} video {labels.get('video_match')}"
                 f" -> {policy.get('decision', '-')} {policy.get('minutes', '-')} min ({policy.get('fired_check', '-')})"
                 f", writer attempts {writer.get('attempts', '-')}{' templated' if writer.get('templated') else ''}"
