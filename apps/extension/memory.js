@@ -102,7 +102,7 @@ function at(time) {
   return `at ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-const DECISION_WORDS = { grant: "more time", counter_offer: "a shorter offer", decline: "no extra time" };
+const DECISION_WORDS = { grant: "more time", counter_offer: "a shorter offer", decline: "no extra time", ask: "a question about the reason" };
 
 export function recentSessions(log, now = Date.now(), hours = RECENT_HOURS) {
   return log

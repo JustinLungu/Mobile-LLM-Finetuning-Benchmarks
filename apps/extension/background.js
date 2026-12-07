@@ -167,7 +167,7 @@ async function generate(req) {
 // (start); `video` is already cleaned. Never throws: when the model isn't
 // ready or its reading can't be used, the turn is a fallback (5 minutes at
 // time-up, the plan as it is at the start). The reply uses the words of the
-// page (content.js): grant/counter_offer/decline, or accept/counter_offer/ask.
+// page (content.js): grant/counter_offer/decline/ask, or accept/counter_offer/ask.
 async function negotiate(mode, source, userSays, video) {
   const ext = mode === "extension";
   const cfg = CONFIG.policy;
@@ -176,7 +176,9 @@ async function negotiate(mode, source, userSays, video) {
     mode, userText: userSays, originalReason: source.intent, turns: source.turns || [],
     nowText: dayTime(now), app: source.app, plannedMin: ext ? null : source.minutes,
   };
-  const facts = buildFacts({ mode, session: ext ? source : null, plan: ext ? null : source, profile: await getProfile(), video, now }, cfg);
+  const profile = await getProfile();
+  const freeNow = !!freeWindowNow(profile.rules, now);
+  const facts = buildFacts({ mode, session: ext ? source : null, plan: ext ? null : source, profile, video, now, freeNow }, cfg);
   const out = {
     situation: intentMessages(input, CONFIG.prompts.extractor)[1].content, // what the extractor reads
     labels: null, facts, policy: null, writer: null, raw: null, error: null, model: null, ms: 0, timings: null,
@@ -274,6 +276,7 @@ async function askWilo(site, userSays, video) {
       ...x,
       turns: [...x.turns, turn],
       declines: x.declines + (reply.decision === "decline" ? 1 : 0),
+      reasonAsks: (x.reasonAsks ?? 0) + (reply.decision === "ask" ? 1 : 0), // policy.js asks for a reason once
     }));
     await appendLog(entry); // before the grant's conversation entry
     if (reply.decision === "grant") await grant(site, reply.minutes, "granted");
@@ -309,6 +312,7 @@ async function extend(site, minutes) {
       turns: s.turns.map((turn, i) => i === s.turns.length - 1 ? { ...turn, acceptedMinutes: minutes } : turn),
       extensions: s.extensions + 1,
       declines: 0,
+      reasonAsks: 0,
       ...extensionCounters(s, last?.policy?.category, CONFIG.policy, last?.policy?.flags),
     };
   });
@@ -367,6 +371,7 @@ function newSession(app, intent, next, minutes, now, extra = {}) {
     endsAt: now + minutes * 60000,
     extensions: 0,
     declines: 0,
+    reasonAsks: 0, // time-up turns where Wilo asked for a reason (policy.js)
     leisureExtensions: 0, // relaxing/news/feed extensions granted (policy.js)
     watchExtensions: 0, // extensions to watch a specific video
     obstacleOverrides: 0, // named-obstacle overrides used (policy.js, rev T12)

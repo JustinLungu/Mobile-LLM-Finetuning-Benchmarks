@@ -176,6 +176,7 @@ const INVALID = ["vague", "none", "pressure", "laziness"];
 
 function decisionLine(ctx) {
   if (ctx.decision === "reject") return "Decision: NO. Give no time and do not mention any amount of time on offer.";
+  if (ctx.decision === "ask") return "Decision: ASK. Give no minutes; ask what they need the time for.";
   if (ctx.decision === "counter_offer") {
     const asked = isNum(ctx.asked_min) ? ` (the user asked for ${ctx.asked_min})` : "";
     return `Decision: COUNTER-OFFER. Offer exactly ${ctx.minutes} minutes${asked}.`;
@@ -216,7 +217,10 @@ export function writerMessages(ctx, prompt, problem = null) {
   const note = String(ctx.memory_note || "").trim();
   if (note) lines.push(`What Wilo remembers about the user:\n${cut(note, 800)}`);
   if (problem) {
-    const fix = [ctx.decision === "reject" ? "do not offer any time" : `say exactly ${ctx.minutes} minutes`];
+    const fix = [{
+      reject: "do not offer any time",
+      ask: "mention no minutes and end with a question about what they need the time for",
+    }[ctx.decision] ?? `say exactly ${ctx.minutes} minutes`];
     if (/copied_example/.test(problem)) fix.push("mention no task, place or event that isn't in the situation");
     if (/wrong_time/.test(problem)) fix.push(dayContext(ctx).nearBed ? "name no other day or time of day than now" : "name no other day or time of day than now, and don't mention bed, sleep, the night or that it's late");
     if (/echo/.test(problem)) fix.push("don't repeat the user's message or the clock time; say what they want in your own words");
@@ -453,14 +457,19 @@ export function checkMessage(message, { decision, minutes, allowed, ctx = null, 
   const ok = allowed instanceof Set ? allowed : new Set(allowed || []);
   const problems = [];
   const mentions = minuteMentions(text);
-  if (mentions.some((m) => m.n != null && !ok.has(m.n) && m.n !== minutes)) problems.push("wrong_minutes");
-  if (decision !== "reject" && mentions.some((m) => m.n == null)) problems.push("vague_minutes");
+  // An ask offers no time at all, so any amount is wrong.
+  const ask = decision === "ask";
+  if (mentions.some((m) => ask || (m.n != null && !ok.has(m.n) && m.n !== minutes))) problems.push("wrong_minutes");
+  if (decision !== "reject" && !ask && mentions.some((m) => m.n == null)) problems.push("vague_minutes");
   if (PLACEHOLDER_RE.test(text)) problems.push("placeholder");
   if (copiedPhrases(text, ctx, guard).length) problems.push("copied_example");
   if (wrongTimes(text, ctx).length) problems.push("wrong_time");
   if (echoes(text, ctx).length) problems.push("echo");
   if (inventedApps(text, ctx).length) problems.push("invented_app");
-  if (decision === "reject") {
+  if (ask) {
+    if (!text.includes("?")) problems.push("no_question");
+    if (GRANT_RE.test(text) || GO_AHEAD_RE.test(text)) problems.push("contradiction");
+  } else if (decision === "reject") {
     if (GRANT_RE.test(text) || GO_AHEAD_RE.test(text) || mentions.some((m) => offered(text, m.index))) problems.push("contradiction");
   } else {
     // rev T9: a yes states its minutes too (plan accepts without a number read as vague).
@@ -479,11 +488,11 @@ export const TEMPLATES = {
   invalid_category: (ctx) => ctx.mode === "start"
     ? "What would you like to do here? Even just relaxing is fine, just say so."
     : "I need a concrete reason to give you more time. What exactly do you want to finish?",
+  ask_reason: () => "What do you need the extra time for? Tell me what's left and we'll see what fits.",
+  leisure_not_allowed: () => "Going by how strict you asked me to be, there's no extra time just to relax right now. Is there something specific left to do?",
   leisure_repeat: () => "You already had your extra relaxing time this session. Time to step away from the feed.",
-  different_task: (ctx) => `That sounds like a different task from ${quoted(ctx)}. Close this one and start a new session for it.`,
   video_mismatch: (ctx) => `This video doesn't look like part of ${quoted(ctx)}. Let's not drift.`,
   watch_repeat: () => "You already got extra time to finish a video this session. Another one means the feed is pulling you along: let's stop here.",
-  continuation_unspecified: () => "Almost there? Tell me what exactly is left to do, and we'll see what fits.",
   // Wording by the limit the video doesn't fit (policy flags.video_limit).
   video_too_long: (ctx) => {
     const video = isNum(ctx.video_remaining_min) ? `about ${minutesText(ctx.video_remaining_min)}` : "a long time";
@@ -504,7 +513,7 @@ export const TEMPLATES = {
   },
   no_time_left: () => "Your next thing is right now, so there's no time left for this. See you later!",
   cap_category: (ctx) => `That's more than this needs. I can offer ${minutesText(ctx.minutes)}.`,
-  cap_continuation: (ctx) => `Carrying on gets a shorter slot than the start: I can offer ${minutesText(ctx.minutes)}.`,
+  cap_grant_max: (ctx) => `That's a lot of extra time at once: I can offer ${minutesText(ctx.minutes)}, then we check in again.`,
   cap_video_length: (ctx) => `The video only needs ${minutesText(ctx.minutes)} more, so take ${minutesText(ctx.minutes)}.`,
   cap_extension_limit: (ctx) => `Extensions get shorter each time: I can offer ${minutesText(ctx.minutes)}.`,
   cap_next_event: (ctx) => `${nextName(ctx)} is coming up, so I can offer ${minutesText(ctx.minutes)}.`,

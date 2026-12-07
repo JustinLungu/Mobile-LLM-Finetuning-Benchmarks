@@ -2,7 +2,7 @@
 // Run: node apps/extension/dev/check_writer.mjs
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { CATEGORIES, FIRED_CHECKS, REJECT_CHECKS, COUNTER_CHECKS, buildFacts, decide } from "../policy.js";
+import { CATEGORIES, FIRED_CHECKS, REJECT_CHECKS, COUNTER_CHECKS, ASK_CHECKS, buildFacts, decide } from "../policy.js";
 import {
   INTENT_SCHEMA, MATCH_SCHEMA, transcript, intentMessages, extractIntent, matchMessages, matchVideo, parseJsonObject,
 } from "../extract.js";
@@ -39,13 +39,15 @@ function fake(...answers) {
   return gen;
 }
 
-const decisionOf = (check) => (REJECT_CHECKS.includes(check) ? "reject" : COUNTER_CHECKS.includes(check) ? "counter_offer" : "pass");
+const decisionOf = (check) => (REJECT_CHECKS.includes(check) ? "reject" : COUNTER_CHECKS.includes(check) ? "counter_offer"
+  : ASK_CHECKS.includes(check) ? "ask" : "pass");
+const noTime = (decision) => decision === "reject" || decision === "ask";
 
 function ctx(over = {}) {
   const fired = over.fired_check ?? "ok";
   const decision = over.decision ?? decisionOf(fired);
   return {
-    mode: "extension", decision, minutes: decision === "reject" ? 0 : 10, fired_check: fired,
+    mode: "extension", decision, minutes: noTime(decision) ? 0 : 10, fired_check: fired,
     flags: { late_night: false, overrun: false, repeat_reject: false, binding: [] },
     asked_min: 20, needed_min: 10, category: "work_task", objective: "finish the slides",
     original_reason: "Finish my slides.", next_event: "Gym at 18:30", next_event_min: 40, bedtime_min: null,
@@ -64,7 +66,7 @@ const extInput = {
   nowText: "Friday 14:00", app: "YouTube", plannedMin: null,
 };
 const goodIntent = JSON.stringify({
-  objective: "finish the React tutorial", reason_category: "watch_specific", relation_to_original: "same",
+  objective: "finish the React tutorial", reason_category: "watch_specific", reason_quality: "specific", relation_to_original: "same",
   time_asked_min: 10, estimated_min_needed: 10,
 });
 
@@ -106,7 +108,7 @@ await check("extractIntent: good JSON -> labels, request shape", async () => {
   const gen = fake(goodIntent);
   const r = await extractIntent(gen, extInput, P.extractor);
   assert.deepEqual(r.labels, {
-    reason_category: "watch_specific", objective: "finish the React tutorial", time_asked_min: 10,
+    reason_category: "watch_specific", reason_quality: "specific", objective: "finish the React tutorial", time_asked_min: 10,
     estimated_min_needed: 10, relation_to_original: "same", remaining_work: null, obstacle_named: false, // (rev T11)
   });
   assert.equal(gen.calls[0].kind, "extract");
@@ -307,7 +309,7 @@ await check("checkMessage: correct pass / counter / reject accepted", () => {
   assert.deepEqual(checkMessage("The gym is in 40 minutes, so here's 10 minutes to wrap up.", { decision: "counter_offer", minutes: 10, allowed }), { ok: true, problems: [] });
   assert.deepEqual(checkMessage("Sure, go for it, then that's it!", { decision: "pass", minutes: 10, allowed }).problems, ["missing_minutes"], "rev T9: a yes states its minutes");
   assert.ok(checkMessage("Sure, go for it: 10 minutes, then that's it!", { decision: "pass", minutes: 10, allowed }).ok);
-  const r = ctx({ fired_check: "different_task" });
+  const r = ctx({ fired_check: "invalid_category" });
   assert.ok(checkMessage("That's a new plan. Start a fresh session for it, and enjoy your evening!", { decision: "reject", minutes: 0, allowed: allowedNumbers(r) }).ok);
 });
 
@@ -405,7 +407,7 @@ await check("inventedApps: apps not in the situation, '<app> task'", () => {
 await check("writerMessages: task words in second person; empty objective falls back to the original reason", () => {
   assert.equal(secondPerson("answer Lena about where we meet tomorrow"), "answer Lena about where you meet tomorrow");
   assert.equal(secondPerson("finish my slides, I'm almost done"), "finish your slides, you're almost done");
-  const u = writerMessages(ctx({ fired_check: "continuation_unspecified", objective: "", original_reason: "Book my train ticket to Zurich." }), P.writer)[1].content;
+  const u = writerMessages(ctx({ fired_check: "invalid_category", objective: "", original_reason: "Book my train ticket to Zurich." }), P.writer)[1].content;
   assert.ok(u.includes("What they want now: more time for book your train ticket to Zurich."), u);
   assert.ok(u.includes("Original reason: book your train ticket to Zurich."), u);
   assert.ok(writerMessages(ctx({ mode: "start", objective: "", original_reason: "" }), P.writer)[1].content.includes("What they want now: (not given)."));
@@ -452,13 +454,13 @@ await check("two bad drafts -> template", async () => {
 });
 
 await check("reject draft that offers time -> contradiction -> template", async () => {
-  const c = ctx({ fired_check: "different_task" });
+  const c = ctx({ fired_check: "leisure_not_allowed" });
   const gen = fake("Sure, here are 5 more minutes for the video.", "Fine, I'll give you 5 minutes.");
   const w = await writeMessage(gen, c, P.writer);
   assert.equal(w.templated, true);
   assert.ok(w.problems[0].includes("contradiction"));
   assert.ok(gen.calls[1].messages[1].content.includes("do not offer any time"));
-  assert.equal(w.message, TEMPLATES.different_task(c));
+  assert.equal(w.message, TEMPLATES.leisure_not_allowed(c));
 });
 
 await check("generate throws -> template, never throws", async () => {
@@ -485,23 +487,27 @@ await check("writerMessages: decision line, argument filled, hints, memory note"
 
 // --- Templates ---------------------------------------------------------------------------------
 
-await check("every fired_check (+ fallback) has a template and spec argument/guidance", () => {
+await check("every fired_check (+ fallback) has a template and spec argument/guidance, and only those", () => {
   for (const f of [...FIRED_CHECKS, "fallback"]) assert.equal(typeof TEMPLATES[f], "function", f);
   for (const f of FIRED_CHECKS) {
     assert.ok(P.writer.arguments[f], `argument ${f}`);
     assert.ok(P.writer.guidance[f], `guidance ${f}`);
   }
+  // ... and none for checks the policy no longer fires.
+  const known = [...FIRED_CHECKS, "fallback"];
+  for (const k of Object.keys(TEMPLATES)) assert.ok(known.includes(k), `template ${k}`);
+  for (const k of [...Object.keys(P.writer.arguments), ...Object.keys(P.writer.guidance)]) assert.ok(known.includes(k.split(/[:@]/)[0]), `spec ${k}`);
 });
 
 for (const mode of ["extension", "start"]) {
   await check(`templates pass their own check, no placeholders (${mode})`, () => {
     for (const f of FIRED_CHECKS) {
-      const c = ctx({ fired_check: f, mode, minutes: decisionOf(f) === "reject" ? 0 : 7, asked_min: 20, video_limit_min: f === "video_too_long" ? 18 : null });
+      const c = ctx({ fired_check: f, mode, minutes: noTime(decisionOf(f)) ? 0 : 7, asked_min: 20, video_limit_min: f === "video_too_long" ? 18 : null });
       const msg = templateMessage(c, P.writer);
       assert.ok(msg && !/[{}]|undefined|null|NaN/.test(msg), `${f}: ${msg}`);
       const res = checkMessage(msg, { decision: c.decision, minutes: c.minutes, allowed: allowedNumbers(c) });
       assert.ok(res.ok, `${f}: ${msg} -> ${res.problems}`);
-      if (c.decision !== "reject") assert.ok(msg.includes("7 minutes") || msg.includes("7 more minutes"), `${f}: ${msg}`);
+      if (!noTime(c.decision)) assert.ok(msg.includes("7 minutes") || msg.includes("7 more minutes"), `${f}: ${msg}`);
       const arg = fillText(P.writer.arguments[`${f}@${mode}`] ?? P.writer.arguments[f], c);
       assert.ok(!/[{}]/.test(arg), `argument ${f}: ${arg}`);
     }
@@ -543,14 +549,25 @@ for (const [reason, expected, argText] of [
   });
 }
 
-await check("continuation_unspecified: template asks what is left, argument filled", () => {
-  const c = ctx({ fired_check: "continuation_unspecified", objective: "finish the bug fix" });
-  assert.equal(c.decision, "reject");
-  const msg = templateMessage(c, P.writer);
-  assert.equal(msg, "Almost there? Tell me what exactly is left to do, and we'll see what fits.");
-  assert.ok(checkMessage(msg, { decision: "reject", minutes: 0, allowed: allowedNumbers(c), ctx: c, guard }).ok);
+await check("ask: decision line, template, no minutes, a question, no grant", async () => {
+  const c = ctx({ fired_check: "ask_reason", user_text: "can I have more time" });
+  assert.equal(c.decision, "ask");
   const u = writerMessages(c, P.writer)[1].content;
-  assert.ok(u.includes("They want to carry on (\"finish the bug fix\") but didn't say what is left"), u);
+  assert.ok(u.includes("Decision: ASK. Give no minutes; ask what they need the time for."), u);
+  assert.ok(u.includes(P.writer.arguments.ask_reason), u);
+  const allowed = allowedNumbers(c);
+  const ask = (m) => checkMessage(m, { decision: "ask", minutes: 0, allowed, ctx: c, guard }).problems;
+  assert.deepEqual(ask(templateMessage(c, P.writer)), []);
+  assert.deepEqual(ask("What do you need the extra time for?"), []);
+  assert.deepEqual(ask("What's left? You've been on for 33 minutes."), ["wrong_minutes"], "no amounts at all, even allowed ones");
+  assert.deepEqual(ask("Do you need a few more minutes for something?"), ["wrong_minutes"]);
+  assert.deepEqual(ask("Tell me what you need it for."), ["no_question"]);
+  assert.deepEqual(ask("Go ahead, what's it for?"), ["contradiction"]);
+  const gen = fake("Sure, take 10 minutes!", "Granted. Enjoy.");
+  const w = await writeMessage(gen, c, P.writer);
+  assert.equal(w.templated, true);
+  assert.ok(gen.calls[1].messages[1].content.includes("mention no minutes and end with a question"));
+  assert.equal(w.message, TEMPLATES.ask_reason(c));
 });
 
 await check("fallback and start templates", () => {
@@ -568,7 +585,7 @@ await check("policy decide() -> writerContext -> template passes the check", () 
     startedAt: now.getTime() - 22 * 60000, leisureExtensions: 0, watchExtensions: 0, originalCategory: "leisure", estimatedMin: 20 };
   const profile = { onboarding: { answers: { bedtime: "23:00" } }, rules: [{ days: "weekends", from: "14:00", to: "18:00" }] };
   const facts = buildFacts({ mode: "extension", session, profile, video: { title: "x", remainingSeconds: 25 * 60, playbackRate: 1, live: false }, now }, cfg);
-  const labels = { reason_category: "watch_specific", objective: "finish this video", time_asked_min: null, estimated_min_needed: 25, relation_to_original: "same", video_match: "matches" };
+  const labels = { reason_category: "watch_specific", reason_quality: "specific", objective: "finish this video", time_asked_min: null, estimated_min_needed: 25, relation_to_original: "same", video_match: "matches" };
   const policy = decide(labels, facts, cfg);
   assert.equal(policy.fired_check, "video_too_long");
   assert.equal(policy.flags.video_limit, "late_night");
@@ -578,12 +595,17 @@ await check("policy decide() -> writerContext -> template passes the check", () 
   assert.equal(msg, "That video needs about 25 minutes. It's late, so not tonight.");
   assert.ok(checkMessage(msg, { decision: c.decision, minutes: c.minutes, allowed: allowedNumbers(c) }).ok);
 
-  const leisure = decide({ ...labels, reason_category: "leisure", time_asked_min: 30 }, facts, cfg);
+  const leisure = decide({ ...labels, reason_category: "leisure", reason_quality: "leisure", time_asked_min: 30 }, facts, cfg);
   const lc = writerContext({ mode: "extension", policy: leisure, facts, labels, cfg });
   assert.equal(leisure.decision, "counter_offer");
   const lm = templateMessage(lc, P.writer);
   assert.ok(lm.includes(`${leisure.minutes} minutes`), lm);
   assert.ok(checkMessage(lm, { decision: lc.decision, minutes: lc.minutes, allowed: allowedNumbers(lc) }).ok);
+
+  const asked = decide({ ...labels, reason_category: "none", reason_quality: "none" }, facts, cfg);
+  const ac = writerContext({ mode: "extension", policy: asked, facts, labels, cfg });
+  assert.deepEqual([asked.decision, asked.minutes, asked.fired_check], ["ask", 0, "ask_reason"]);
+  assert.ok(checkMessage(templateMessage(ac, P.writer), { decision: ac.decision, minutes: ac.minutes, allowed: allowedNumbers(ac) }).ok);
 });
 
 // --- Report ------------------------------------------------------------------------------------

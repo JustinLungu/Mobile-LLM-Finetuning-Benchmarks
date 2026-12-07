@@ -728,6 +728,8 @@
       root.getElementById("ok").addEventListener("click", async () => resume(await send("status")));
     } else if (reply.decision === "counter_offer") {
       offerActions(reply);
+    } else if (reply.decision === "ask") {
+      askBox(); // Wilo asked what the time is for: answer straight away, no wait
     } else {
       declinedActions();
     }

@@ -14,7 +14,7 @@ let loaded = null;
 // raw string); match: the matcher's verdict; write: a fixed draft, or null to
 // say the minutes the writer was told.
 const fake = { intent: null, match: 'matches', write: null };
-const intent = (fields) => ({ objective: 'finish the lean video', reason_category: 'work_task', relation_to_original: 'n/a', remaining_work: 'the exercises', time_asked_min: null, estimated_min_needed: null, ...fields });
+const intent = (fields) => ({ objective: 'finish the lean video', reason_category: 'work_task', reason_quality: 'specific', relation_to_original: 'n/a', remaining_work: 'the exercises', time_asked_min: null, estimated_min_needed: null, ...fields });
 const event = { addListener() {} };
 // A fixed clock (a Wednesday, 14:00): the next event and bedtime limits depend on it.
 const NOW = new Date(2026, 11, 2, 14, 0).getTime();
@@ -166,7 +166,7 @@ await send('video-context');
 assert.equal(session().videos.length, 5, 'returning from home counts again');
 
 // Time-up: extract + match + write. 15 min asked to finish a video at 2x:
-// the extension limit is 10, the video needs 8, so 8 is offered.
+// the video needs 8, so 8 is offered (no halving limit on the first extension).
 res = await turn('ask', { text: 'I need 15 minutes to finish this video', video: { ...sample, playbackRate: 2 } },
   { intent: intent({ reason_category: 'watch_specific', relation_to_original: 'same', time_asked_min: 15 }) });
 assert.deepEqual(kinds(), ['extract', 'match', 'write']);
@@ -187,7 +187,7 @@ assert.equal(matchInput.match(/Lean explained/g).length, 1, 'exclude every openi
 entry = logEntry(res.id);
 assert.equal(entry.kind, 'negotiation');
 assert.equal(entry.labels.video_match, 'matches');
-assert.equal(entry.facts.extension_limit_min, 10);
+assert.equal(entry.facts.extension_limit_min, null);
 assert.equal(entry.facts.next_event_min, 240);
 assert.equal(entry.policy.decision, 'counter_offer');
 assert.equal(JSON.parse(entry.raw.extract).time_asked_min, 15);
@@ -210,20 +210,42 @@ assert.equal(res.reply.decision, 'decline');
 assert.equal(res.reply.minutes, 0);
 assert.equal(res.reply.fired_check, 'watch_repeat');
 assert.equal(session().declines, 1);
-// A different task: start a new session for it.
-res = await turn('ask', { text: 'I also need to book a train ticket', video: null }, { intent: intent({ reason_category: 'quick_task', relation_to_original: 'different' }) });
+// A claim (pressure, unverifiable): refused.
+res = await turn('ask', { text: 'My mom said I can stay longer', video: null }, { intent: intent({ reason_category: 'pressure', reason_quality: 'claim' }) });
 assert.deepEqual(kinds(), ['extract', 'write'], 'no video, no match');
-assert.equal(res.reply.fired_check, 'different_task');
-// The first relaxing extension is granted, the second refused.
-res = await turn('ask', { text: 'Can I just relax 3 more minutes?', video: null }, { intent: intent({ reason_category: 'leisure', relation_to_original: 'same', time_asked_min: 3 }) });
+assert.equal(res.reply.fired_check, 'invalid_category');
+assert.equal(res.reply.decision, 'decline');
+// Relaxing follows the strictness setting (none given: Balanced): not on a
+// Wednesday afternoon; in a free-time window it would be, but only as the first extension.
+const relax = { intent: intent({ reason_category: 'leisure', reason_quality: 'leisure', relation_to_original: 'same', time_asked_min: 3 }) };
+res = await turn('ask', { text: 'Can I just relax 3 more minutes?', video: null }, relax);
+assert.equal(res.reply.fired_check, 'leisure_not_allowed');
+assert.equal(res.reply.decision, 'decline');
+assert.equal(logEntry(res.id).facts.free_now, false);
+storage.local.profile.rules = [{ days: 'weekdays', from: '13:00', to: '15:00' }];
+res = await turn('ask', { text: 'Can I just relax 3 more minutes?', video: null }, relax);
+assert.equal(logEntry(res.id).facts.free_now, true, 'background.js passes the free window to the policy');
+assert.equal(res.reply.fired_check, 'leisure_repeat');
+delete storage.local.profile.rules;
+assert.equal(session().declines, 4);
+// No reason: Wilo asks what the time is for (not a decline, no wait); the answer gets its time.
+res = await turn('ask', { text: 'can I have more time?', video: null },
+  { intent: intent({ reason_category: 'none', reason_quality: 'none' }), write: 'What do you need the time for?' });
+assert.equal(res.reply.decision, 'ask');
+assert.equal(res.reply.minutes, 0);
+assert.equal(res.reply.fired_check, 'ask_reason');
+assert.equal(res.reply.message, 'What do you need the time for?');
+assert.match(generated.at(-1).messages[1].content, /Decision: ASK/);
+assert.equal(session().reasonAsks, 1);
+assert.equal(session().declines, 4, 'an ask is not a decline');
+res = await turn('ask', { text: 'I need 3 minutes to send Tom the exercise answers', video: null },
+  { intent: intent({ objective: 'send Tom the exercise answers', time_asked_min: 3 }) });
+assert.equal(logEntry(res.id).facts.reason_asks, 1);
 assert.equal(res.reply.decision, 'grant');
 assert.equal(res.reply.minutes, 3);
 assert.equal(session().extensions, 2);
-assert.equal(session().leisureExtensions, 1);
+assert.equal(session().reasonAsks, 0, 'a new time-up conversation may ask again');
 assert.equal(session().declines, 0);
-res = await turn('ask', { text: 'And 3 more to relax?', video: null }, { intent: intent({ reason_category: 'leisure', relation_to_original: 'same', time_asked_min: 3 }) });
-assert.equal(res.reply.fired_check, 'leisure_repeat');
-assert.equal(res.reply.decision, 'decline');
 // The writer's draft names other minutes twice: the template is used.
 // (rev T10) the remaining piece must be more than the original task restated.
 res = await turn('ask', { text: 'Can I keep studying 20 more minutes? The practice quiz is left', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'the practice quiz', time_asked_min: 20 }), write: 'Sure, take 20 minutes.' });
@@ -234,24 +256,27 @@ assert.match(res.reply.message, /3 minutes/);
 assert.doesNotMatch(res.reply.message, /20/);
 assert.deepEqual(kinds(), ['extract', 'write', 'write']);
 assert.equal(logEntry(res.id).writer.templated, true);
-// (rev T6) Carrying on without saying what is left: refused, counts as a decline.
+// No reason again: asked once, then refused (a decline). The extractor's
+// remaining_work must be in the user's words and more than the original task restated.
 const before = { extensions: session().extensions, declines: session().declines };
-res = await turn('ask', { text: 'just a few more minutes', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: null }), write: 'What exactly is left to do?' });
+const noReason = (remaining) => ({ intent: intent({ relation_to_original: 'same', reason_quality: 'none', remaining_work: remaining }), write: 'What exactly is left to do?' });
+res = await turn('ask', { text: 'just a few more minutes', video: null }, noReason(null));
+assert.equal(res.reply.decision, 'ask');
+assert.equal(res.reply.fired_check, 'ask_reason');
+assert.equal(session().declines, before.declines);
+// The extractor fills remaining_work from the original reason: not in the user's words, dropped.
+res = await turn('ask', { text: "I'm not finished yet", video: null }, noReason('finish the lean video'));
 assert.equal(res.reply.decision, 'decline');
 assert.equal(res.reply.minutes, 0);
-assert.equal(res.reply.fired_check, 'continuation_unspecified');
+assert.equal(res.reply.fired_check, 'invalid_category', 'a second turn without a reason is refused');
 assert.equal(logEntry(res.id).labels.remaining_work, null);
-// The extractor fills remaining_work from the original reason: not in the user's words, dropped.
-res = await turn('ask', { text: "I'm not finished yet", video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'finish the lean video' }), write: 'What exactly is left to do?' });
-assert.equal(res.reply.fired_check, 'continuation_unspecified');
+// (rev T10) Restating the original task ("learn lean") is not a remaining piece.
+res = await turn('ask', { text: '10 more minutes to finish learning lean', video: null }, noReason('finish learning lean'));
+assert.equal(res.reply.fired_check, 'invalid_category');
 assert.equal(logEntry(res.id).labels.remaining_work, null);
 assert.equal(session().extensions, before.extensions);
 assert.equal(session().declines, before.declines + 2);
-// (rev T10) Restating the original task ("learn lean") is not a remaining piece.
-res = await turn('ask', { text: '10 more minutes to finish learning lean', video: null }, { intent: intent({ relation_to_original: 'same', remaining_work: 'finish learning lean' }), write: 'What exactly is left to do?' });
-assert.equal(res.reply.fired_check, 'continuation_unspecified');
-assert.equal(logEntry(res.id).labels.remaining_work, null);
-assert.equal(session().declines, before.declines + 3);
+assert.equal(session().reasonAsks, 1);
 // (rev T11) A named obstacle + a stated time skips the category cap, and
 // (rev T12) the first time in a session also the extension halving (third
 // extension: would be a quarter of 10 -> 3): the 15 asked are granted.
