@@ -237,8 +237,10 @@ function candidates(profile, log, { app, now }) {
   // Past bedtime: stricter at night?
   const bedAnswer = profile.onboarding && profile.onboarding.answers && profile.onboarding.answers.bedtime;
   const bed = ONBOARDING[0].options.includes(bedAnswer) ? bedtimeHour(bedAnswer) : null;
+  // Hours after midnight count as the previous night (1 am -> 25), but only up to
+  // 6 h past bedtime, like policy.js's late_night window: 11 am is not "past bedtime".
   const h = hour < 12 ? hour + 24 : hour;
-  if (bed && h >= bed && bed <= 24) {
+  if (bed && bed <= 24 && h >= bed && h < bed + 6) {
     list.push({
       key: "stricter-at-night",
       section: "preferences",
