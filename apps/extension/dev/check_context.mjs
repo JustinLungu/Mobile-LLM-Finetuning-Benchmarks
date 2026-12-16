@@ -160,6 +160,8 @@ assert.match(wilo.capReply(bareDecline, { ...flexibleSession, intent: 'watch a v
 assert.match(wilo.capReply(bareDecline, flexibleSession, { video: { remainingSeconds: 660, playbackRate: 1 } }).reply.message,
   /at least 11 minutes.*at most 10 minutes/);
 assert.match(wilo.systemPrompt(), /keep that assessment unless fresh evidence changes it/);
+assert.match(wilo.systemPrompt(), /keep video_alignment as derailed/);
+assert.doesNotMatch(wilo.systemPrompt(), /vidEvaluate/);
 console.log('PASS: video openings, navigation, tabs, metadata, prompt grounding, applied history, older user details, and context budget');
 
 // Exercise the actual page reader with fixture DOM nodes.
