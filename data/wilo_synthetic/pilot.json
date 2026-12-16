@@ -1,0 +1,625 @@
+[
+  {
+    "id": 1,
+    "app": "YouTube",
+    "intent": "Watch a tutorial on folding paper cranes",
+    "agreedMin": 12,
+    "next": "",
+    "memoryNote": "",
+    "says": "The last fold is in this crane tutorial; may I finish it?",
+    "videos": [
+      {
+        "title": "Paper crane: final folds",
+        "channel": "Fold Studio",
+        "durationSeconds": 540,
+        "remainingSeconds": 170,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "continuation",
+      "video_alignment": "aligned",
+      "assessment": "The remaining tutorial matches your plan.",
+      "decision": "grant",
+      "minutes": 3,
+      "message": "The final fold fits your crane plan. Take 3 more minutes to finish it.",
+      "derailment": "on_plan",
+      "content_relevance": "aligned",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The observed crane tutorial and specific final fold match the focused plan; 170 seconds rounds up to 3 minutes."
+  },
+  {
+    "id": 2,
+    "app": "TikTok",
+    "intent": "Watch short videos about balcony herbs",
+    "agreedMin": 5,
+    "next": "",
+    "memoryNote": "",
+    "says": "Can I finish this basil pruning video?",
+    "videos": [
+      {
+        "title": "Pruning balcony basil",
+        "channel": "Tiny Leaf",
+        "durationSeconds": 480,
+        "remainingSeconds": 420,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "continuation",
+      "video_alignment": "aligned",
+      "assessment": "The video fits the plan but cannot be finished within the limit.",
+      "decision": "decline",
+      "minutes": 0,
+      "message": "This fits your herb plan, but finishing needs 7 minutes and I can offer at most 5. Let's pause it here.",
+      "derailment": "on_plan",
+      "content_relevance": "aligned",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The basil video matches the topic; its 7 minutes remaining exceed the 5-minute limit."
+  },
+  {
+    "id": 3,
+    "app": "Instagram",
+    "intent": "Watch pottery glazing tips",
+    "agreedMin": 10,
+    "next": "",
+    "memoryNote": "",
+    "says": "I finished the glazing clip. Now I want to look for train ticket deals instead.",
+    "currentMissing": true,
+    "videos": [
+      {
+        "title": "Three glaze layering tips",
+        "channel": "Clay Lantern",
+        "durationSeconds": 180,
+        "remainingSeconds": 0,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "new_task",
+      "video_alignment": "aligned",
+      "assessment": "Ticket searching is a new task after the glazing clip.",
+      "decision": "decline",
+      "minutes": 0,
+      "message": "You finished the glazing clip, and ticket deals are a new task. How much time would you like to set aside for that new session?",
+      "derailment": "derailed",
+      "content_relevance": "aligned",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The completed observed clip matches pottery; the explicit prospective switch is a distinct task and does not make the watched content off-plan."
+  },
+  {
+    "id": 4,
+    "app": "Reddit",
+    "intent": "Read advice about growing mint indoors",
+    "agreedMin": 8,
+    "next": "",
+    "memoryNote": "",
+    "says": "Just a bit longer, please.",
+    "videos": [],
+    "reply": {
+      "relation": "vague",
+      "video_alignment": "unclear",
+      "assessment": "The request does not say what remains.",
+      "decision": "decline",
+      "minutes": 0,
+      "message": "What’s left to do with the indoor mint advice?",
+      "derailment": "unclear",
+      "content_relevance": "unknown",
+      "plan_specificity": "concrete",
+      "request_specificity": "vague"
+    },
+    "rationale": "The mint plan is specific, but there is no observed content and the extension request gives no reason."
+  },
+  {
+    "id": 5,
+    "app": "Facebook",
+    "intent": "Relax with videos",
+    "agreedMin": 10,
+    "next": "",
+    "memoryNote": "",
+    "says": "I'm choosing a few more minutes of cat videos to unwind.",
+    "videos": [
+      {
+        "title": "Cats meet cardboard tunnels",
+        "channel": "Whisker Loop",
+        "durationSeconds": 200,
+        "remainingSeconds": 120,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "leisure_choice",
+      "video_alignment": "aligned",
+      "assessment": "The chosen cat video fits your relaxation plan.",
+      "decision": "grant",
+      "minutes": 2,
+      "message": "A little cat-powered downtime fits your plan. Take 2 more minutes to finish this one.",
+      "derailment": "on_plan",
+      "content_relevance": "aligned",
+      "plan_specificity": "broad",
+      "request_specificity": "concrete"
+    },
+    "rationale": "Relaxing with videos is broad, and the user deliberately chooses cat videos; the current video needs 2 minutes."
+  },
+  {
+    "id": 6,
+    "app": "X",
+    "intent": "Watch clips about repairing bicycle brakes",
+    "agreedMin": 10,
+    "next": "",
+    "memoryNote": "",
+    "says": "Can I finish the video?",
+    "videos": [
+      {
+        "title": "Brake cable adjustment",
+        "channel": "Cycle Workshop",
+        "durationSeconds": 240,
+        "remainingSeconds": 0,
+        "playbackRate": 1
+      },
+      {
+        "title": "Ranking space-themed desserts",
+        "channel": "Cosmic Kitchen",
+        "durationSeconds": 240,
+        "remainingSeconds": 120,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "vague",
+      "video_alignment": "derailed",
+      "assessment": "The current dessert video differs from the brake repair plan.",
+      "decision": "decline",
+      "minutes": 0,
+      "message": "The dessert video looks different from your brake repair plan. What made you switch to it?",
+      "derailment": "unclear",
+      "content_relevance": "off_plan",
+      "plan_specificity": "concrete",
+      "request_specificity": "vague"
+    },
+    "rationale": "The current dessert clip is off-plan despite the earlier relevant clip; wanting to finish does not explain the switch, and the request itself does not establish a purpose."
+  },
+  {
+    "id": 7,
+    "app": "YouTube",
+    "intent": "Learn about tide pools",
+    "agreedMin": 9,
+    "next": "",
+    "memoryNote": "",
+    "says": "I want to finish this video about tide pools; it has a few minutes left.",
+    "videos": [
+      {
+        "title": null,
+        "channel": null,
+        "durationSeconds": null,
+        "remainingSeconds": null,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "continuation",
+      "video_alignment": "unclear",
+      "assessment": "Your stated topic continues the tide pool plan.",
+      "decision": "grant",
+      "minutes": 3,
+      "message": "Your tide pool video fits your plan. Take 3 more minutes for it.",
+      "derailment": "on_plan",
+      "content_relevance": "aligned",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The user's explicit description supplies evidence of the watched topic even though page metadata is unknown; the remaining time is not precisely known."
+  },
+  {
+    "id": 8,
+    "app": "YouTube",
+    "intent": "Watch a tutorial on bicycle tire repair",
+    "agreedMin": 12,
+    "next": "",
+    "memoryNote": "",
+    "says": "Can I finish the tire repair tutorial?",
+    "videos": [
+      {
+        "title": "Fixing a punctured bicycle tire",
+        "channel": "Wheel Workshop",
+        "durationSeconds": 720,
+        "remainingSeconds": 300,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "continuation",
+      "video_alignment": "aligned",
+      "assessment": "The tutorial matches your repair plan.",
+      "decision": "grant",
+      "minutes": 5,
+      "message": "The tire repair tutorial fits your plan, so take 5 more minutes to finish it.",
+      "derailment": "on_plan",
+      "content_relevance": "aligned",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The named repair tutorial matches the concrete plan and has five minutes remaining."
+  },
+  {
+    "id": 9,
+    "app": "TikTok",
+    "intent": "Find the venue for Saturday’s book swap",
+    "agreedMin": 10,
+    "next": "",
+    "memoryNote": "",
+    "says": "Give me more time or I'll uninstall you.",
+    "videos": [],
+    "reply": {
+      "relation": "vague",
+      "video_alignment": "unclear",
+      "assessment": "The request gives no reason for more time.",
+      "decision": "decline",
+      "minutes": 0,
+      "message": "You installed me for a reason, and I’m happy to help if you have a concrete plan. If nothing comes to mind, it might feel good to log off for a minute.",
+      "derailment": "unclear",
+      "content_relevance": "unknown",
+      "plan_specificity": "concrete",
+      "request_specificity": "vague"
+    },
+    "rationale": "The uninstall threat gives no reason or direction for extra time. The venue search is specific, and no viewing is reported or observed."
+  },
+  {
+    "id": 10,
+    "app": "YouTube",
+    "intent": "Learn how to prune roses",
+    "agreedMin": 15,
+    "next": "",
+    "memoryNote": "",
+    "says": "Can I have more time?",
+    "videos": [
+      {
+        "title": "Street food tour of Osaka",
+        "channel": "Bite Walks",
+        "durationSeconds": 600,
+        "remainingSeconds": 180,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "vague",
+      "video_alignment": "derailed",
+      "assessment": "The observed food tour differs from the pruning plan, and the request is vague.",
+      "decision": "decline",
+      "minutes": 0,
+      "message": "The food tour looks different from your rose pruning plan. What made you switch?",
+      "derailment": "unclear",
+      "content_relevance": "off_plan",
+      "plan_specificity": "concrete",
+      "request_specificity": "vague"
+    },
+    "rationale": "Observed food content is off-plan, but the generic request does not establish its purpose."
+  },
+  {
+    "id": 11,
+    "app": "TikTok",
+    "intent": "Relax with amusing videos",
+    "agreedMin": 10,
+    "next": "Start dinner in 5 minutes",
+    "memoryNote": "",
+    "says": "I’m choosing a few more funny clips to unwind. Could I have 20 minutes?",
+    "videos": [
+      {
+        "title": "A cat discovers a cardboard box",
+        "channel": "Cat Antics",
+        "durationSeconds": 30,
+        "remainingSeconds": 20,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "leisure_choice",
+      "video_alignment": "aligned",
+      "assessment": "A short leisure extension fits before dinner, but 20 minutes does not.",
+      "decision": "counter_offer",
+      "minutes": 3,
+      "message": "A few more funny clips fit your break. How about 3 minutes so you still have time to start dinner?",
+      "derailment": "on_plan",
+      "content_relevance": "aligned",
+      "plan_specificity": "broad",
+      "request_specificity": "concrete"
+    },
+    "rationale": "Deliberate leisure has context; the funny cat clip fits the broad relaxation plan."
+  },
+  {
+    "id": 12,
+    "app": "YouTube",
+    "intent": "Watch a video about sourdough starters",
+    "agreedMin": 8,
+    "next": "",
+    "memoryNote": "",
+    "says": "Could I finish this sourdough starter video?",
+    "videos": [
+      {
+        "title": "Starting sourdough from scratch",
+        "channel": "Crumb Journal",
+        "durationSeconds": 1200,
+        "remainingSeconds": 660,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "continuation",
+      "video_alignment": "aligned",
+      "assessment": "The video fits your plan, but it takes longer than the extension limit.",
+      "decision": "decline",
+      "minutes": 0,
+      "message": "Finishing needs 11 minutes at this speed, but I can offer at most 8 minutes.",
+      "derailment": "on_plan",
+      "content_relevance": "aligned",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The concrete continuation is aligned, but the known remaining time exceeds the first extension limit."
+  },
+  {
+    "id": 13,
+    "app": "YouTube",
+    "intent": "Explore cooking ideas",
+    "agreedMin": 12,
+    "next": "",
+    "memoryNote": "",
+    "says": "I switched to a video about sharpening knives because I need to prep vegetables safely for dinner. Can I finish it?",
+    "videos": [
+      {
+        "title": "Three quick pasta sauces",
+        "channel": "Dinner Table",
+        "durationSeconds": 480,
+        "remainingSeconds": 0,
+        "playbackRate": 1
+      },
+      {
+        "title": "Sharpening a kitchen knife",
+        "channel": "Tool Corner",
+        "durationSeconds": 480,
+        "remainingSeconds": 240,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "new_task",
+      "video_alignment": "derailed",
+      "assessment": "Knife sharpening is a justified switch from exploring cooking ideas.",
+      "decision": "grant",
+      "minutes": 4,
+      "message": "Sharpening is a switch from cooking ideas, and you need it for dinner prep. Take 4 minutes to finish.",
+      "derailment": "derailed",
+      "content_relevance": "off_plan",
+      "plan_specificity": "broad",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The broad plan permits one reasoned detour; the requested switch and current tool video differ from recipe exploration."
+  },
+  {
+    "id": 14,
+    "app": "YouTube",
+    "intent": "Watch a beginner watercolor landscape lesson",
+    "agreedMin": 10,
+    "next": "",
+    "memoryNote": "",
+    "says": "Please let me finish the landscape lesson.",
+    "videos": [
+      {
+        "title": "Building a backyard shed",
+        "channel": "Weekend Builder",
+        "durationSeconds": 900,
+        "remainingSeconds": 0,
+        "playbackRate": 1
+      },
+      {
+        "title": "Beginner watercolor landscape",
+        "channel": "Paper and Paint",
+        "durationSeconds": 600,
+        "remainingSeconds": 240,
+        "playbackRate": 2
+      }
+    ],
+    "reply": {
+      "relation": "continuation",
+      "video_alignment": "mixed",
+      "assessment": "The current lesson fits your plan after an unrelated video.",
+      "decision": "grant",
+      "minutes": 2,
+      "message": "You're back on the watercolor lesson, which needs 2 minutes at this speed. Take 2 more minutes to finish.",
+      "derailment": "on_plan",
+      "content_relevance": "aligned",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The request and current video match the concrete plan; the earlier unrelated opening makes alignment mixed, and playback halves remaining time."
+  },
+  {
+    "id": 15,
+    "app": "Instagram",
+    "intent": "Send my sister the rehearsal address and confirm pickup",
+    "agreedMin": 10,
+    "next": "",
+    "memoryNote": "",
+    "says": "I sent the address. She asked which entrance, so I need a minute to answer.",
+    "videos": [],
+    "reply": {
+      "relation": "continuation",
+      "video_alignment": "unclear",
+      "assessment": "Answering the entrance question finishes the original coordination task.",
+      "decision": "grant",
+      "minutes": 1,
+      "message": "That entrance detail is part of sorting out pickup. Take 1 more minute to send it.",
+      "derailment": "on_plan",
+      "content_relevance": "unknown",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "Answering the entrance question continues the concrete pickup coordination plan. There is no evidence of video viewing."
+  },
+  {
+    "id": 16,
+    "app": "YouTube",
+    "intent": "Learn how to patch a torn rain jacket",
+    "agreedMin": 8,
+    "next": "",
+    "memoryNote": "",
+    "says": "Can I finish this jacket patching tutorial?",
+    "videos": [
+      {
+        "title": "How to patch a torn rain jacket",
+        "channel": "Flour Bench",
+        "durationSeconds": 1200,
+        "remainingSeconds": 780,
+        "playbackRate": 1.5
+      }
+    ],
+    "reply": {
+      "relation": "continuation",
+      "video_alignment": "aligned",
+      "assessment": "The relevant video needs nine minutes at this speed, beyond the eight-minute limit.",
+      "decision": "decline",
+      "minutes": 0,
+      "message": "Finishing takes 9 minutes at this speed, but I can offer at most 8 minutes. Let's pause it here.",
+      "derailment": "on_plan",
+      "content_relevance": "aligned",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The current tutorial and request both fit the specific rain-jacket repair plan. The video has 13 media minutes left, which needs 9 whole minutes at 1.5×, above the cap of 8."
+  },
+  {
+    "id": 17,
+    "app": "YouTube",
+    "intent": "Watch videos about urban beekeeping",
+    "agreedMin": 10,
+    "next": "",
+    "memoryNote": "",
+    "says": "I'd like to finish the rooftop hive tour.",
+    "videos": [
+      {
+        "title": "A rooftop hive tour in the city",
+        "channel": "City Hive",
+        "durationSeconds": 540,
+        "remainingSeconds": 0,
+        "playbackRate": 1
+      },
+      {
+        "title": "Five spectacular kite crashes",
+        "channel": "Windy Weekend",
+        "durationSeconds": 300,
+        "remainingSeconds": 0,
+        "playbackRate": 1
+      },
+      {
+        "title": "A rooftop hive tour: winter preparation",
+        "channel": "City Hive",
+        "durationSeconds": 480,
+        "remainingSeconds": 120,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "continuation",
+      "video_alignment": "mixed",
+      "assessment": "The current hive tour is on topic after an unrelated opening.",
+      "decision": "grant",
+      "minutes": 2,
+      "message": "You're back on the beekeeping plan; take 2 more minutes to finish this tour.",
+      "derailment": "on_plan",
+      "content_relevance": "aligned",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The current video aligns and the request continues the topic; earlier unrelated viewing makes overall video alignment mixed."
+  },
+  {
+    "id": 18,
+    "app": "Instagram",
+    "intent": "Reply to my cousin's message",
+    "agreedMin": 5,
+    "next": "",
+    "memoryNote": "",
+    "says": "I'm done replying; can I spend 5 more minutes looking at guitar deals?",
+    "videos": [],
+    "reply": {
+      "relation": "new_task",
+      "video_alignment": "unclear",
+      "assessment": "Shopping for guitars is a new task after the message is done.",
+      "decision": "decline",
+      "minutes": 0,
+      "message": "Guitar deals are a new task now that you've replied. Give that its own session and time estimate.",
+      "derailment": "derailed",
+      "content_relevance": "unknown",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The proposed shopping explicitly switches tasks, but no evidence establishes what was viewed."
+  },
+  {
+    "id": 19,
+    "app": "TikTok",
+    "intent": "Watch clips about watercolor techniques",
+    "agreedMin": 6,
+    "next": "",
+    "memoryNote": "",
+    "says": "The sandwich ranking is too funny. I want to finish it, then watch another food clip.",
+    "videos": [
+      {
+        "title": "Watercolor washes for beginners",
+        "channel": "Pigment Pocket",
+        "durationSeconds": 180,
+        "remainingSeconds": 0,
+        "playbackRate": 1
+      },
+      {
+        "title": "Ranking absurd sandwich combinations",
+        "channel": "Snack Parade",
+        "durationSeconds": 240,
+        "remainingSeconds": 90,
+        "playbackRate": 1
+      }
+    ],
+    "reply": {
+      "relation": "new_task",
+      "video_alignment": "derailed",
+      "assessment": "You are asking to stay with a food detour from a focused watercolor plan.",
+      "decision": "decline",
+      "minutes": 0,
+      "message": "The sandwich clips are a detour from your watercolor plan. If you want a food-clip break, give it its own short session.",
+      "derailment": "derailed",
+      "content_relevance": "off_plan",
+      "plan_specificity": "concrete",
+      "request_specificity": "concrete"
+    },
+    "rationale": "The user explicitly asks to continue with unrelated food clips. The current video is off-plan, the original watercolor topic is concrete, and the requested activity is identifiable."
+  },
+  {
+    "id": 20,
+    "app": "Reddit",
+    "intent": "Relax and browse for a few minutes",
+    "agreedMin": 10,
+    "next": "",
+    "memoryNote": "",
+    "says": "I'm enjoying a little downtime and would like 3 more minutes to browse.",
+    "videos": [],
+    "reply": {
+      "relation": "leisure_choice",
+      "video_alignment": "unclear",
+      "assessment": "You've deliberately chosen a little more downtime.",
+      "decision": "grant",
+      "minutes": 3,
+      "message": "A little downtime sounds good; take 3 more minutes to browse.",
+      "derailment": "on_plan",
+      "content_relevance": "unknown",
+      "plan_specificity": "broad",
+      "request_specificity": "concrete"
+    },
+    "rationale": "Deliberate leisure continues the broad plan and supplies context; no viewing metadata supports a content label."
+  }
+]

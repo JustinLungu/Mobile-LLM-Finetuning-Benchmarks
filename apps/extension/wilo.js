@@ -11,6 +11,7 @@ export const SITES = {
   "x.com": "X",
   "www.reddit.com": "Reddit",
   "www.facebook.com": "Facebook",
+  "www.linkedin.com": "LinkedIn",
 };
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -31,13 +32,17 @@ const EXTENSION_RULES = `Use previously stated plans from memory when they are r
 
 Explain each decision in the message the user sees. Give the specific reason for accepting, granting, counter-offering, declining, or asking for clarification, in one or two short sentences. When the viewing is off-plan, explain how it differs from the declared intent using the available evidence. When an extension cannot cover the remaining video, state how much time finishing would take and how much time you can offer.
 
+If the user opened the app on autopilot or gives no real plan at setup, use decision ask. Start with one gentle question about whether they're bored, feeling low, or simply opened it out of habit. Wait for their answer before suggesting a breather. A reply like “idk” tells you the plan is unclear. It gives you no evidence of how they feel.
+
+If the user confirms they're reaching for scrolling to avoid boredom or an uncomfortable feeling, acknowledge what they shared and invite them to put the phone down, take a breath, and give the feeling a moment. You can offer one concrete alternative grounded in the user's stated values or plans if it fits. Use ask at setup and decline with 0 minutes at time-up for this kind of request.
+
 For time-extension replies, include video_alignment alongside relation. Compare the observed current video and other recent openings in this session with the original declared intent. Choose aligned when the available evidence supports the original intent, mixed when observations show both relevant and clearly unrelated viewing, derailed when the current video clearly takes the user off task or the recent openings show a clear shift away from the plan, and unclear when the intent or metadata gives too little evidence. A clear current detour can count as derailed even if earlier videos were relevant. An on-task current video after earlier unrelated viewing is mixed. A broad leisure plan can include varied videos. Treat titles and channels as clues about the topic and avoid guessing what the user did or saw.
 
-When the user gives no concrete reason and the context supplies none, set relation to vague and decline with 0 minutes. Ask one short clarifying question the first time. If they repeat the request without new information, decline again without repeating the question. A video that clearly fits the plan can clarify a request like “let me finish this.”
+When the user gives no concrete reason and the context supplies none, set relation to vague and decline with 0 minutes. If they had a concrete task, ask one direct question about what remains, such as “What’s left to do?” End the message there.
 
 When the user asks to continue a detour, ask why they switched or why the new video matters, even if its title is known. “The video isn't over” and “I want to finish this video” give no reason for switching. If an earlier reply flagged a detour and the user still refers to the same video, keep that assessment unless fresh evidence changes it. Never describe the video as on-topic solely because the user wants to finish it.
 
-Allow one detour extension per session, only when the user gives a concrete reason that justifies the switch and the original plan was broad or flexible. A plan naming a specific video or topic, such as “a video on Prussia,” is focused. If both conditions hold and no detour extension has been used, acknowledge the reason and keep video_alignment as derailed. Give time proportional to the original agreed session length and the reason. Use the maximum detour extension from the situation as the hard limit for this exception. Otherwise decline with 0 minutes and briefly explain what is missing or point back to the original plan. Evaluate relation and video_alignment separately.
+Allow one detour extension per session, only when the user gives a concrete reason that justifies the switch and the original plan was broad or flexible. A plan naming a specific video or topic, such as “a video on the history of X,” is focused. If both conditions hold and no detour extension has been used, acknowledge the reason and keep vidEvaluate relation and video_alignment separately.
 
 When the current video's remaining watching time is known, an extension must cover it in full at the current playback speed. If the applicable limit is too short, decline with 0 minutes and explain that there isn't enough time to finish. If an extension is otherwise justified and the time fits, give enough whole minutes to cover the remaining watching time. These rules apply only to time-extension replies.`;
 
@@ -131,7 +136,7 @@ export function capReply(reply, session, { fallback = false, video = null } = {}
     const alreadyAsked = (session.turns || []).slice(session.conversationFrom || 0)
       .some((turn) => turn.reply?.relation === "vague" && turn.reply.decision === "decline");
     const reason = alreadyAsked ? "I still need a concrete reason to give you more time."
-      : detour ? "What made you switch to this video?" : "What specifically do you want to finish? I need a clear reason to give you more time.";
+      : detour ? "What made you switch to this video?" : "What’s left to do?";
     return decline(detour ? `${offPlan} ${reason}` : reason);
   }
   if (Number.isFinite(remainingMin) && remainingMin > reply.minutes) {
@@ -177,6 +182,18 @@ export const PLAN_SCHEMA = {
 // If the message names a bigger number, it is corrected too.
 export function capPlan(reply, plan) {
   const asked = plan.minutes;
+  const topic = String(plan.intent || "").trim().match(/\b(?:learn(?:\s+more)?|read|watch|find out)(?:\s+\S+){0,3}\s+about\s+(.+?)[.!?]*$/i)?.[1];
+  const vagueTopic = /^(?:some(?:thing| stuff)?|stuff|anything|whatever|nothing|it|that|this|things)(?:\s+random)?$/i;
+  if (reply.decision === "ask" && topic && /\p{L}/u.test(topic) && !vagueTopic.test(topic)) {
+    return {
+      reply: {
+        assessment: "The plan names a specific topic.",
+        decision: "accept",
+        minutes: asked,
+        message: `Sounds good. Take ${asked} ${asked === 1 ? "minute" : "minutes"} for that topic.`,
+      },
+    };
+  }
   let minutes = Math.round(Number(reply.minutes) || 0);
   if (reply.decision === "ask" || minutes <= 0) minutes = asked;
   const capped = Math.max(1, Math.min(asked, minutes));

@@ -3,6 +3,7 @@
 // Everything Wilo decides happens in the background script.
 
 (() => {
+  const chrome = globalThis.browser ?? globalThis.chrome;
   if (window.top !== window) return; // never inside frames
 
   // After the extension is reloaded or updated, scripts already running in open
@@ -24,7 +25,7 @@
   document.documentElement.dataset.wiloCopy = copyId;
   const newest = () => document.documentElement.dataset.wiloCopy === copyId;
 
-  const site = location.hostname;
+  const site = location.hostname === "linkedin.com" ? "www.linkedin.com" : location.hostname;
   const CHECK_IN_MS = 30 * 1000; // tells the background script this tab is still open
   const DECLINE_WAIT_S = 10; // wait before asking again grows by this much per decline
 
@@ -84,11 +85,15 @@
 
   // --- Overlay ---------------------------------------------------------------
 
-  const host = document.createElement("div");
+  // Page shortcut handlers can cancel typing before a key reaches the shadow
+  // root. Give the overlay its own document to isolate keyboard events.
+  const host = document.createElement("iframe");
+  const overlay = document.createElement("div");
+  host.title = "Wilo";
   host.dataset.wiloOverlay = "";
-  host.style.cssText = "all: initial; position: fixed; inset: 0; z-index: 2147483647; display: none;";
+  host.style.cssText = "all: initial; position: fixed; inset: 0; z-index: 2147483647; display: none; width: 100%; height: 100%; border: 0; backdrop-filter: blur(6px);";
   // Open (not closed) so dev/check_extension.py can click through it.
-  const root = host.attachShadow({ mode: "open" });
+  const root = overlay.attachShadow({ mode: "open" });
   root.innerHTML = `
     <style>
       :host { all: initial; }
@@ -114,7 +119,7 @@
       }
       .backdrop {
         position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-        background: var(--shade); backdrop-filter: blur(6px);
+        background: var(--shade);
         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text);
       }
       .card {
@@ -188,13 +193,10 @@
     <div class="backdrop"><div class="card" id="card"></div></div>`;
   const card = root.getElementById("card");
 
-  // Keys typed in Wilo's boxes must not reach the site (YouTube's "k" pauses, etc.).
-  for (const type of ["keydown", "keyup", "keypress"]) {
-    host.addEventListener(type, (e) => e.stopPropagation());
-  }
-
   function mount() {
-    if (!host.isConnected) document.documentElement.appendChild(host);
+    if (host.isConnected) return;
+    document.documentElement.appendChild(host);
+    host.contentDocument.body.appendChild(overlay);
   }
 
   // Stop this copy for good: remove its overlay, timers and reactions.
@@ -227,7 +229,7 @@
   document.addEventListener("play", () => { if (mode && !disposed) pauseMedia(); }, true);
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const appName = () => (session && session.app) || { "www.instagram.com": "Instagram", "www.youtube.com": "YouTube", "www.tiktok.com": "TikTok", "x.com": "X", "www.reddit.com": "Reddit", "www.facebook.com": "Facebook" }[site] || site;
+  const appName = () => (session && session.app) || { "www.instagram.com": "Instagram", "www.youtube.com": "YouTube", "www.tiktok.com": "TikTok", "x.com": "X", "www.reddit.com": "Reddit", "www.facebook.com": "Facebook", "www.linkedin.com": "LinkedIn" }[site] || site;
 
   // --- Start: declare an intent and a time ----------------------------------
 
@@ -738,7 +740,7 @@
   // background.js dropped it. Show the site as it is now instead.
   async function catchUp() {
     talking = false;
-    const res = await send("status");
+    const res = await send("status", { prepareModel: true });
     if (!res) return;
     session = res.session;
     if (session) {
@@ -770,7 +772,7 @@
   }
 
   async function check() {
-    const res = await send("status");
+    const res = await send("status", { prepareModel: true });
     if (!res) return; // no answer: extension reloaded, this old script is disconnected
     session = res.session;
     if (!session) {
@@ -785,16 +787,8 @@
     schedule();
   }
 
-  // background.js asks this before adding Wilo to an open tab, so a tab never
-  // gets two copies.
-  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-    if (msg && msg.type === "wilo-ping" && !disposed && newest()) reply({ alive: true });
-  });
-
-  // Another tab started, extended or ended this site's session.
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (disposed || area !== "session" || !changes.sessions) return;
-    const next = (changes.sessions.newValue || {})[site] || null;
+  function applySession(next) {
+    if (disposed || !newest()) return;
     const had = !!session;
     session = next;
     if (talking) return;
@@ -804,6 +798,19 @@
     }
     if (mode === "start") hide();
     if (mode !== "timeup" || session.endsAt > Date.now()) schedule();
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg?.type === "wilo-ping" && !disposed && newest()) reply({ alive: true });
+    if (msg?.type === "wilo-session" && msg.site === site) applySession(msg.session);
+  });
+
+  // Chromium exposes session storage to the content script. Other browsers
+  // receive the same updates from the background script.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "session" && changes.sessions) {
+      applySession((changes.sessions.newValue || {})[site] || null);
+    }
   });
 
   checkIn = setInterval(() => {

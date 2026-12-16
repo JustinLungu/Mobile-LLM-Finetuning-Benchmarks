@@ -23,7 +23,9 @@
     "https://www.tiktok.com/*",
     "https://x.com/*",
     "https://www.reddit.com/*",
-    "https://www.facebook.com/*"
+    "https://www.facebook.com/*",
+    "https://linkedin.com/*",
+    "https://www.linkedin.com/*"
   ],
   "background": {
     "service_worker": "background.js",
@@ -41,7 +43,9 @@
         "https://www.tiktok.com/*",
         "https://x.com/*",
         "https://www.reddit.com/*",
-        "https://www.facebook.com/*"
+        "https://www.facebook.com/*",
+        "https://linkedin.com/*",
+        "https://www.linkedin.com/*"
       ],
       "js": [
         "content.js"

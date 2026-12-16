@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wilo · Synthetic dataset</title>
+<style>
+:root{color-scheme:light;--paper:#faf8f2;--ink:#20261e;--muted:#505c51;--line:#d5dbcf;--green:#224e3a;--wash:#e7f0e5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{width:min(1150px,100% - 2.5rem);margin:2.8rem auto 4rem}
+header{border-bottom:1px solid var(--line);padding-bottom:1.3rem;margin-bottom:1.4rem}
+h1{font:clamp(2rem,5vw,3.7rem)/1.06 Georgia,serif;letter-spacing:-.035em;margin:.2rem 0 .7rem}
+h2,h3,p{margin:.1rem 0 .65rem}
+h2{font:1.5rem Georgia,serif}
+h3{font-size:1rem}
+a{color:var(--green);text-underline-offset:.18em}
+.links{display:flex;gap:1.25rem;flex-wrap:wrap}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:.7rem;margin-bottom:.8rem}
+label,.muted,dt{color:var(--muted);font-size:.85rem}
+input,select{display:block;width:100%;padding:.55rem .6rem;margin-top:.25rem;border:1px solid #aab6aa;border-radius:.4rem;background:white;color:var(--ink);font:inherit}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:1rem;align-items:start}
+article{background:white;border:1px solid var(--line);border-radius:.8rem;padding:1.05rem 1.2rem;overflow-wrap:anywhere}
+.cardhead,.pair{display:flex;justify-content:space-between;gap:1rem;align-items:baseline}
+.badge{background:var(--wash);color:var(--green);border-radius:1rem;padding:.18rem .65rem;white-space:nowrap;font-size:.82rem;font-weight:700}
+blockquote{margin:.35rem 0 .85rem;border-left:3px solid #b1c5ad;padding:.45rem .75rem;background:#f3f6ef}
+dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem .9rem;margin:.9rem 0}
+dd{margin:0;font-weight:650}
+details{margin-top:.75rem;border-top:1px solid var(--line);padding-top:.5rem}
+summary{cursor:pointer;color:var(--green)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.78rem;max-height:24rem;overflow:auto;background:#f7f7f2;padding:.65rem}
+ul{padding-left:1.2rem}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Wilo synthetic dataset</h1>
+<p>500 fictional time-up requests with reference replies and independent diagnostic labels.</p>
+<div class="links">
+<a href="wilo-synthetic-500.json" download>Download study-format JSON</a>
+<a href="wilo-synthetic-500.jsonl" download>Download training JSONL</a>
+</div>
+</header>
+<div class="filters">
+<label>Search examples<input id="search" type="search" placeholder="Plan, request, video, reply"></label>
+</div>
+<p class="muted" id="count" role="status"></p>
+<section class="grid" id="cases" aria-label="Examples"></section>
+</main>
+<script>
+const cases = /* EMBED_CASES */;
+const names = {
+  derailment: 'Request derailment', content_relevance: 'Content relevance',
+  plan_specificity: 'Plan specificity', request_specificity: 'Request specificity',
+};
+const pretty = value => value.replaceAll('_', ' ');
+function element(tag, content, className) {
+  const node = document.createElement(tag);
+  if (content !== undefined) node.textContent = content;
+  if (className) node.className = className;
+  return node;
+}
+const filters = {};
+for (const [key, name] of Object.entries({...names, app: 'App'})) {
+  const label = element('label', name);
+  const select = element('select');
+  select.append(new Option('All', ''));
+  for (const value of [...new Set(cases.map(c => c.labels[key] ?? c[key]))].sort()) {
+    select.append(new Option(pretty(value), value));
+  }
+  filters[key] = select;
+  label.append(select);
+  document.querySelector('.filters').append(label);
+  select.addEventListener('change', render);
+}
+function details(title, body) {
+  const disclosure = element('details');
+  disclosure.append(element('summary', title), element('pre', body));
+  return disclosure;
+}
+function card(c) {
+  const article = element('article');
+  article.id = c.id;
+  const heading = element('div', undefined, 'cardhead');
+  heading.append(element('h2', c.app), element('span', 'Case ' + c.id.slice(-3), 'muted'));
+  const plan = element('p');
+  plan.append(element('strong', 'Plan · '), c.intent + ' · ' + c.agreedMin + ' min');
+  article.append(heading, plan);
+  if (c.next) article.append(element('p', 'Next · ' + c.next, 'muted'));
+  article.append(element('h3', 'User request'), element('p', c.says));
+  const reply = element('div', undefined, 'pair');
+  const decision = pretty(c.reply.decision);
+  reply.append(element('h3','Wilo reply'), element('span', decision + (c.reply.minutes ? ' · ' + c.reply.minutes + ' min' : ''), 'badge'));
+  article.append(reply, element('blockquote', c.reply.message));
+  const labels = element('dl');
+  for (const [key, value] of Object.entries(c.labels)) {
+    const group = element('div');
+    group.append(element('dt', names[key]), element('dd', pretty(value)));
+    labels.append(group);
+  }
+  article.append(labels, element('p', c.rationale, 'muted'));
+  article.append(element('p', 'Session video alignment · ' + pretty(c.reply.video_alignment), 'muted'));
+  article.append(details('Observed context and request', c.situation), details('Training target JSON', JSON.stringify(c.target, null, 2)), details('System prompt and label rubric', c.system));
+  return article;
+}
+function render() {
+  const term = document.querySelector('#search').value.trim().toLowerCase();
+  const visible = cases.filter(c => Object.entries(filters).every(([key, select]) =>
+    !select.value || (c.labels[key] ?? c[key]) === select.value) &&
+    [c.id, c.intent, c.says, c.reply.message, ...c.videos.map(v => v.title)].join(' ').toLowerCase().includes(term));
+  document.querySelector('#count').textContent = visible.length + ' of ' + cases.length + ' examples';
+  document.querySelector('#cases').replaceChildren(...visible.map(card));
+}
+document.querySelector('#search').addEventListener('input', render);
+render();
+</script>
+</body>
+</html>

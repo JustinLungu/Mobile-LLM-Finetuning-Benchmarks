@@ -17,6 +17,18 @@ details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px
 summary { cursor: pointer; font-weight: 600; }
 button { font: inherit; border-radius: 8px; padding: 7px 12px; border: 1px solid var(--line); background: var(--field); color: inherit; cursor: pointer; margin-top: 8px; }
 button.main { width: 100%; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+#model-tab-action { margin-bottom: 12px; }
+#open-model-tab {
+  margin-top: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  background: #4338ca;
+  border-color: #4338ca;
+  font-size: 16px;
+  font-weight: 700;
+}
+#open-model-tab:hover { background: #3730a3; border-color: #3730a3; }
+#open-model-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .row { display: flex; gap: 8px; }
 .row button { flex: 1; }
 .note-box { white-space: pre-wrap; font: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 4px 0; }

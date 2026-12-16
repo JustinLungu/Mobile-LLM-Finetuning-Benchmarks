@@ -2,11 +2,15 @@
 const text = (value, limit = 300) => typeof value === "string" ? value.trim().slice(0, limit) : null;
 const seconds = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
 
+export function canonicalHost(hostname) {
+  return hostname === "linkedin.com" ? "www.linkedin.com" : hostname;
+}
+
 export function cleanVideo(value, site) {
   if (!value || typeof value !== "object" || value.unavailable) return null;
   let url;
   try { url = new URL(value.url); } catch { return null; }
-  if (url.protocol !== "https:" || url.hostname !== site) return null;
+  if (url.protocol !== "https:" || canonicalHost(url.hostname) !== site) return null;
   // Strip tracking parameters. No arbitrary page content or descriptions.
   if (url.href.length > 1000) return null;
   const id = site === "www.youtube.com" ? url.searchParams.get("v") || url.pathname.match(/^\/shorts\/([^/]+)/)?.[1] : null;

@@ -1,5 +1,7 @@
 import { CONFIG } from "./generated/config.js";
 
+const chrome = globalThis.browser ?? globalThis.chrome;
+
 const $ = (id) => document.getElementById(id);
 const gb = (bytes) => (bytes / 1e9).toFixed(2) + " GB";
 
@@ -27,7 +29,7 @@ function showModel(model) {
   } else if (model.state === "downloading") {
     const pct = model.total ? Math.round((100 * model.loaded) / model.total) : 0;
     text = `Getting Wilo ready: downloading ${pct}% of ${gb(model.total || 0)}`;
-    detail = "Only the first time. If you close Chrome, it continues later." + (model.note ? ` (${model.note})` : "");
+    detail = "Only the first time. Keep Wilo open until the model is ready." + (model.note ? ` (${model.note})` : "");
     width = pct;
   } else if (model.state === "warming") {
     text = "Almost ready…";
@@ -36,6 +38,9 @@ function showModel(model) {
   } else if (model.state === "ready") {
     text = "✅ Wilo is ready";
     detail = `${name}, ${model.gpu ? "on the GPU" : "on the CPU"}` + (model.gpuNote ? ` (${model.gpuNote})` : "");
+    showBar = false;
+  } else if (model.state === "closed") {
+    text = "Wilo’s model tab is closed";
     showBar = false;
   } else if (model.state === "error") {
     text = "❌ Wilo couldn't start";
@@ -68,6 +73,11 @@ async function showLogCount() {
 }
 
 async function init() {
+  if (!chrome.runtime.getManifest().permissions.includes("offscreen")) {
+    $("model-tab-action").hidden = false;
+    $("open-model-tab").onclick = () => chrome.runtime.sendMessage({ type: "show-model-tab" });
+  }
+
   const s = await settings();
   for (const m of CONFIG.models) $("model").add(new Option(`${m.name} (${gb(m.sizeBytes)})`, m.key));
   $("model").value = s.modelKey;

@@ -15,17 +15,16 @@ import sys
 import tempfile
 import time
 
-from check_extension import EXTENSION, Chrome, wait_for
+from check_extension import EXTENSION, Chrome, page_js, wait_for
 
 # Wilo's first screen: the onboarding offer the first time, the start form after.
-VISIBLE = ("[...document.querySelectorAll('[data-wilo-overlay]')]"
-           ".filter(e => e.style.display === 'block' && e.shadowRoot && (e.shadowRoot.getElementById('intent') || e.shadowRoot.getElementById('sure'))).length")
-START = """(async () => { const r = [...document.querySelectorAll('[data-wilo-overlay]')].find(e => e.style.display === 'block').shadowRoot;
+VISIBLE = page_js("return host?.style.display === 'block' && !!(r?.getElementById('intent') || r?.getElementById('sure'));")
+START = page_js("""
     if (r.getElementById('skip')) { r.getElementById('skip').click(); await new Promise(x => setTimeout(x, 300)); }
     const i = r.getElementById('intent'); i.value = 'check DMs'; i.dispatchEvent(new Event('input'));
     r.querySelector('.chip[data-min="5"]').click(); r.getElementById('go').click();
     for (let i = 0; i < 40 && !r.getElementById('go-now'); i++) await new Promise(x => setTimeout(x, 250));
-    r.getElementById('go-now').click(); return true; })()"""
+    r.getElementById('go-now').click(); return true;""")
 
 
 COUNT = "document.querySelectorAll('[data-wilo-overlay]').length"
@@ -57,7 +56,7 @@ def main() -> int:
         for url, page in pages.items():
             chrome.evaluate(page, START)
             time.sleep(3)
-            started = chrome.evaluate(page, VISIBLE) == 0
+            started = not chrome.evaluate(page, VISIBLE)
             print(f"{url}: starting a session works: {started}")
             ok &= started
         errors = chrome.evaluate(settings, f"chrome.developerPrivate.getExtensionInfo({ext_id!r}).then(i => i.runtimeErrors.map(e => e.message + ' @ ' + e.contextUrl))")

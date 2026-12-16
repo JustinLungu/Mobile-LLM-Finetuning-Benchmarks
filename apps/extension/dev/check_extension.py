@@ -46,7 +46,9 @@ def find_chrome() -> str:
     for path in (
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
         os.path.expanduser("~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        *(os.path.join(base, "Google", "Chrome", "Application", "chrome.exe")
+          for name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
+          if (base := os.environ.get(name))),
     ):
         if os.path.exists(path):
             return path
@@ -57,20 +59,38 @@ class Chrome:
     """Minimal DevTools-protocol client over --remote-debugging-pipe."""
 
     def __init__(self, profile: str):
-        r_in, w_in = os.pipe()  # we write, Chrome reads on fd 3
-        r_out, w_out = os.pipe()  # Chrome writes on fd 4, we read
+        command = [
+            find_chrome(), "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
+            f"--user-data-dir={profile}", "--no-first-run", "--window-size=1280,900",
+        ]
+        r_in, w_in = os.pipe()
+        r_out, w_out = os.pipe()
+        try:
+            if os.name == "nt":
+                import msvcrt
 
-        def child_fds():
-            os.dup2(r_in, 3)
-            os.dup2(w_out, 4)
+                handles = [msvcrt.get_osfhandle(fd) for fd in (r_in, w_out)]
+                for handle in handles:
+                    os.set_handle_inheritable(handle, True)
+                startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list": handles})
+                command.append(f"--remote-debugging-io-pipes={handles[0]},{handles[1]}")
+                pipe_options = {"startupinfo": startup}
+            else:
+                def child_fds():
+                    os.dup2(r_in, 3)
+                    os.dup2(w_out, 4)
 
-        self.proc = subprocess.Popen(
-            [find_chrome(), "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
-             f"--user-data-dir={profile}", "--no-first-run", "--window-size=1280,900", "about:blank"],
-            pass_fds=(3, 4), preexec_fn=child_fds, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        os.close(r_in)
-        os.close(w_out)
+                pipe_options = {"pass_fds": (3, 4), "preexec_fn": child_fds}
+            self.proc = subprocess.Popen(
+                [*command, "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **pipe_options,
+            )
+        except (OSError, ValueError):
+            os.close(w_in)
+            os.close(r_out)
+            raise
+        finally:
+            os.close(r_in)
+            os.close(w_out)
         self.out = os.fdopen(w_in, "wb", buffering=0)
         self.inp = os.fdopen(r_out, "rb", buffering=0)
         self.next_id = 0
@@ -197,12 +217,13 @@ def wait_for(fn, timeout, every=1.0, what="condition"):
     raise TimeoutError(what)
 
 
-# JavaScript run inside the page: find Wilo's overlay (an open shadow root).
-OVERLAY = "[...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.getElementById('card'))"
+# JavaScript run inside the page: find Wilo's overlay frame and its shadow root.
+OVERLAY = "document.querySelector('iframe[data-wilo-overlay]')"
+OVERLAY_ROOT = f"{OVERLAY}?.contentDocument?.body?.firstElementChild?.shadowRoot"
 
 
 def page_js(body):
-    return f"(async () => {{ const host = {OVERLAY}; const r = host && host.shadowRoot; {body} }})()"
+    return f"(async () => {{ const host = {OVERLAY}; const r = {OVERLAY_ROOT}; {body} }})()"
 
 
 # After Start, Wilo reviews the plan. Wait for each answer; take an accept or

@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 
-from check_extension import EXTENSION, Chrome, page_js, wait_for
+from check_extension import EXTENSION, OVERLAY_ROOT, Chrome, page_js, wait_for
 
 OUT = EXTENSION / "guide" / "img"
 SCALE = 2  # retina-sharp pictures
@@ -51,7 +51,7 @@ def new_page(chrome, url, width=1280, height=900, dark=False):
     return page
 
 
-CARD = "[...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.getElementById('card')).shadowRoot.getElementById('card')"
+CARD = f"{OVERLAY_ROOT}?.getElementById('card')"
 
 
 def main() -> int:
@@ -127,7 +127,7 @@ def main() -> int:
         time.sleep(1.5)  # the start screen settles (status check) after the reload
         wait_for(lambda: chrome.evaluate(page, page_js("if (!r || !r.getElementById('free-open')) return false; r.getElementById('free-open').click(); r.getElementById('free-why').value = 'my break after lectures'; return true;")), 10, every=0.5, what="free-time form")
         time.sleep(0.3)
-        free = "[...document.documentElement.children].find(e => e.shadowRoot && e.shadowRoot.getElementById('card')).shadowRoot.querySelector('.free')"
+        free = f"{OVERLAY_ROOT}?.querySelector('.free')"
         shoot(chrome, page, "6-free-time-form.png", card_clip(chrome, page, free, pad=10))
         rule = {"days": "every day", "from": time.strftime("%H:%M", time.localtime(time.time() - 600)), "to": time.strftime("%H:%M", time.localtime(time.time() + 3600))}
         chrome.evaluate(sw, f"wilo.getProfile().then(p => chrome.storage.local.set({{profile: {{...p, onboarding: {{offered: true, answers: {{hobby: 'Reading'}}}}, rules: [{json.dumps(rule)}]}}}})).then(() => chrome.storage.session.set({{sessions: {{}}}}))")
