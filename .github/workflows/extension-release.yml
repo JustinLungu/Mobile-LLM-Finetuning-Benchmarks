@@ -1,0 +1,40 @@
+# Build the Wilo browser extension and publish its ZIPs as a GitHub Release.
+# Runs when a tag like extension-v0.5.0 is pushed. The docs link to the latest
+# release's files, so keep the ZIP names the same.
+
+name: Extension release
+
+on:
+  push:
+    tags:
+      - "extension-v*"
+
+permissions:
+  contents: write  # needed to create the release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Build the ZIPs
+        run: uv run apps/extension/setup.py --zip --browser all
+
+      # --latest keeps the docs' releases/latest/download links on this release.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            apps/extension/dist/wilo-extension.zip \
+            apps/extension/dist/wilo-brave.zip \
+            apps/extension/dist/wilo-firefox.zip \
+            apps/extension/dist/wilo-safari.zip \
+            --verify-tag \
+            --latest \
+            --title "Wilo extension ${GITHUB_REF_NAME#extension-v}" \
+            --notes "Download the ZIP for your browser, then follow the [install steps]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/apps/extension/README.md#install-wilo-on-windows-or-macos)."
