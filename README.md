@@ -1,6 +1,8 @@
 # Mobile-LLM-Finetuning-Benchmarks
 Fine-tuning and benchmarking small LLMs (2–4B) for private on-device reasoning on iPhone and Android, including judgment quality, memory usage, latency, throughput and 4-bit quantization with llama.cpp. Built for Wilo, an AI accountability companion.
 
+**Download Wilo:** [browser extension for Chrome (ZIP)](https://github.com/JustinLungu/Mobile-LLM-Finetuning-Benchmarks/releases/latest/download/wilo-extension.zip). For other browsers and setup steps, see [Install Wilo](apps/extension/README.md#install-wilo-on-windows-or-macos).
+
 > **Status:** Phase 1, setup and measurement. Laptop baseline done; phone results are next.
 
 ## Why
